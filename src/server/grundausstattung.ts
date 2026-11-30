@@ -6,6 +6,7 @@ import { ROLLEN, rolleId } from '../kern/rechte';
 import { SYSTEM, type Db } from './db';
 import { befehlAusfuehren, ALLES_GESEHEN } from './protokoll';
 import { ABLAGE_ID, BUERO_ID, MAILSERVER_ID } from '../module/verwaltung/beipackzettel';
+import { TELEFON_ID } from '../module/telefon/beipackzettel';
 import { VORINSTALLIERT } from '../kern/design';
 
 /** Aus einem Text immer dieselbe Kennung – so entsteht ein Eintrag auch bei mehreren Starts nur einmal. */
@@ -54,6 +55,7 @@ export async function grundausstattung(db: Db, register: Modulregister): Promise
   }
   if (!(await db.query('select 1 from o_buero where id = $1', [BUERO_ID])).rowCount) await system('buero', BUERO_ID, {});
   if (!(await db.query('select 1 from o_ablage where id = $1', [ABLAGE_ID])).rowCount) await system('ablage', ABLAGE_ID, {});
+  if (!(await db.query('select 1 from o_telefon where id = $1', [TELEFON_ID])).rowCount) await system('telefon', TELEFON_ID, { begruessung: 'Guten Tag, hier ist die Hausverwaltung. Wie kann ich helfen?', buerozeiten: 'Mo-Do 08:00-17:00; Fr 08:00-13:00', anonymisieren: true, hinweis_ki: true, fritzbox: 'fritz.box', sip_port: 5070, rtp_von: 10000, rtp_bis: 10100, deepgram_modell: 'nova-2', claude_modell: 'claude-haiku-5-5' });
   // Versandstelle: zurückhaltend voreingestellt – Erinnerungen einmal am Tag um 07:00
   if (!(await db.query('select 1 from o_mailserver where id = $1', [MAILSERVER_ID])).rowCount) await system('mailserver', MAILSERVER_ID, { port: 587, sicherheit: 'starttls', buendeln: 'tag', uhrzeit: '07:00' });
   // Vorinstallierte Designs (die Farbschemen des bisherigen Bauportals): je einmal; was das Büro gelöscht oder geändert hat, bleibt so

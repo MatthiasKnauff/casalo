@@ -57,7 +57,7 @@ async function dienst(pfad: string, body: unknown, zeit = 60000): Promise<Respon
     r = await fetch(`${process.env.DATEIDIENST_URL ?? 'http://dateidienst:8000'}${pfad}`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-schluessel': process.env.DIENST_SCHLUESSEL ?? '' }, body: JSON.stringify(body), signal: AbortSignal.timeout(zeit),
     });
-  } catch { throw new Dienstfehler('Der Dateidienst der Casalo antwortet nicht', 424); }
+  } catch { throw new Dienstfehler('Der Dateidienst von Casalo antwortet nicht', 424); }
   if (r.ok) return r;
   const text = ((await r.json().catch(() => ({}))) as { fehler?: string }).fehler ?? `Dateidienst meldet Fehler ${r.status}`;
   // 5xx vom Dienst heißt: Dateiserver gestört – für die Oberfläche eine Auskunft, kein Ausfall des Bauportals
@@ -140,7 +140,7 @@ export async function originalLesen(db: Db, e: { projekt: string; projektordner:
     return Readable.fromWeb((await dienst('/datei', { zugang: await zugang(db), pfad: sauber(e.projektordner, e.pfad) })).body as never);
   }
   const datei = path.join(process.env.DATEN_PFAD ?? '/data', 'originale', e.projekt, path.basename(e.pfad));
-  if (!existsSync(datei)) throw new Dienstfehler('Das Original liegt nicht mehr im Speicher der Casalo', 404);
+  if (!existsSync(datei)) throw new Dienstfehler('Das Original liegt nicht mehr im Speicher von Casalo', 404);
   return createReadStream(datei);
 }
 /** Vorschaubild aus der Datenbank senden (Foto, Dokument) – wer es sehen darf, hat der Aufrufer geprüft. */

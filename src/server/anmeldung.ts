@@ -83,7 +83,7 @@ export async function ersteinrichtung(db: Db, register: Modulregister, e: Einric
   const c = await db.connect();
   try {
     await c.query('select pg_advisory_lock(727003)');
-    if (await eingerichtet(db)) throw new Eingabefehler({}, 'Die Casalo ist schon eingerichtet');
+    if (await eingerichtet(db)) throw new Eingabefehler({}, 'Casalo ist schon eingerichtet');
     const id = randomUUID();
     const p = await befehlAusfuehren(db, register, SYSTEM, {
       id: randomUUID(), objekt: 'benutzer', art: 'anlegen', objektId: id, gesehen: ALLES_GESEHEN,

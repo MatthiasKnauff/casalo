@@ -222,3 +222,118 @@ test('GoBD auf dem Server: fortlaufende Nummer je Jahr, festgeschrieben weder ä
     assert.equal(p4.werte!.nr, '2026-00004', 'gelöschte Nummern werden nicht wieder vergeben');
   } finally { await weg(); }
 });
+
+// ---------------- Versammlung, Telefon ----------------
+import { stimmrechte, angenommen, fristGewahrt, umlaufAuszaehlen } from '../src/module/versammlung/rechnen';
+import { nummerNormal, istBuerozeit, naechsterRueckruf, rueckfrageStimmt, regelWaehlen } from '../src/module/telefon/logik';
+import { baueServer } from '../src/server/server';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+test('Versammlung: Stimmrecht nach Kopf, MEA oder Einheit, Mehrheiten, Einberufungsfrist, Umlauf', () => {
+  const einheiten = [{ id: 'w1', werte: { mea: 300 } }, { id: 'w2', werte: { mea: 200 } }, { id: 'sp', werte: { mea: 50 } }, { id: 'w3', werte: { mea: 450 } }];
+  const eig = [{ id: 'a', werte: { einheit: 'w1', kontakt: 'anna', von: '2000-01-01' } }, { id: 'b', werte: { einheit: 'sp', kontakt: 'anna', von: '2000-01-01' } },
+    { id: 'c', werte: { einheit: 'w2', kontakt: 'ben', von: '2000-01-01', bis: '2026-06-30' } }, { id: 'd', werte: { einheit: 'w2', kontakt: 'cem', von: '2026-07-01' } },
+    { id: 'e', werte: { einheit: 'w3', kontakt: 'dora', von: '2000-01-01' } }];
+  const kopf = stimmrechte('kopf', einheiten, eig, '2026-09-01');
+  assert.deepEqual(kopf.map((r) => [r.schluessel, r.gewicht, r.mea]).sort(), [['anna', 1, 350], ['cem', 1, 200], ['dora', 1, 450]], 'Anna mit zwei Einheiten eine Stimme; Ben schon ausgeschieden');
+  assert.equal(stimmrechte('mea', einheiten, eig, '2026-09-01').reduce((s, r) => s + r.gewicht, 0), 1000);
+  assert.equal(stimmrechte('objekt', einheiten, eig, '2026-09-01').length, 4);
+  assert.equal(angenommen('einfach', { ja: 2, nein: 1, enthaltung: 5 }), true, 'Enthaltungen zählen nicht');
+  assert.equal(angenommen('einfach', { ja: 1, nein: 1, enthaltung: 0 }), false, 'Stimmengleichheit = abgelehnt');
+  assert.equal(angenommen('qualifiziert', { ja: 3, nein: 1, enthaltung: 0, jaMea: 600, gesamtMea: 1000 }), true);
+  assert.equal(angenommen('qualifiziert', { ja: 3, nein: 1, enthaltung: 0, jaMea: 500, gesamtMea: 1000 }), false, 'genau die Hälfte der MEA reicht nicht');
+  assert.equal(angenommen('qualifiziert', { ja: 2, nein: 1, enthaltung: 0, jaMea: 900, gesamtMea: 1000 }), false, 'genau ⅔ reicht nicht');
+  assert.equal(angenommen('keine', { ja: 0, nein: 0, enthaltung: 0 }), null);
+  assert.equal(fristGewahrt('2026-04-26', '2026-05-20'), true);
+  assert.equal(fristGewahrt('2026-05-01', '2026-05-20'), false);
+  const u = umlaufAuszaehlen(kopf, [{ schluessel: 'anna', stimme: 'ja' }, { schluessel: 'cem', stimme: 'ja' }, { schluessel: 'dora', stimme: 'nein' }, { schluessel: 'dora', stimme: 'ja' }]);
+  assert.deepEqual([u.ja, u.nein, u.alle], [3, 0, 3], 'je Stimmrecht zählt die letzte Stimme');
+  assert.equal(angenommen('allstimmig', u), true);
+  assert.equal(angenommen('allstimmig', umlaufAuszaehlen(kopf, [{ schluessel: 'anna', stimme: 'ja' }, { schluessel: 'cem', stimme: 'ja' }])), false, 'eine fehlende Stimme verhindert den Umlaufbeschluss');
+});
+
+test('Telefon: Rufnummern, Bürozeit, Rückruf-Frist, Rückfrage, Notfallregel', () => {
+  assert.equal(nummerNormal('+49 201 111-222'), '0201111222');
+  assert.equal(nummerNormal('0049 (0)201 111222'), '0201111222');
+  assert.equal(nummerNormal('+43 1 234567'), '00431234567');
+  const buero = 'Mo-Do 08:00-17:00; Fr 08:00-13:00';
+  assert.equal(istBuerozeit(buero, new Date(2026, 10, 30, 9, 0)), true, 'Montag 9 Uhr');
+  assert.equal(istBuerozeit(buero, new Date(2026, 11, 4, 14, 0)), false, 'Freitag 14 Uhr');
+  assert.equal(istBuerozeit(buero, new Date(2026, 11, 5, 10, 0)), false, 'Samstag');
+  const r = naechsterRueckruf(buero, new Date(2026, 11, 4, 20, 0));   // Freitagabend → Montag 12 Uhr
+  assert.deepEqual([r.getDay(), r.getHours()], [1, 12]);
+  assert.equal(rueckfrageStimmt('Wohnung 3', '45127', [{ nr: 'W01', plz: '45127' }, { nr: 'W03', plz: '45127' }]), 1);
+  assert.equal(rueckfrageStimmt('3', '45128', [{ nr: 'W03', plz: '45127' }]), -1);
+  const regeln = [{ werte: { notfallart: 'wasser', gemeinschaft: null, aktion: 'ansagen' } }, { werte: { notfallart: 'wasser', gemeinschaft: 'g1', aktion: 'weiterleiten' } }, { werte: { notfallart: 'sonstiges', gemeinschaft: null, aktion: 'aufnehmen' } }];
+  assert.equal(regelWaehlen(regeln, 'g1', 'wasser')!.werte.aktion, 'weiterleiten');
+  assert.equal(regelWaehlen(regeln, 'g2', 'wasser')!.werte.aktion, 'ansagen');
+  assert.equal(regelWaehlen(regeln, 'g2', 'sturm')!.werte.aktion, 'aufnehmen');
+});
+
+test('Server: Beschluss-Sammlung nummeriert und bleibt; KI-Telefon erkennt, prüft, gibt Auskunft und legt Vorgänge an', async () => {
+  const { db, weg } = await frischeDb();
+  process.env.DATEN_PFAD = mkdtempSync(path.join(tmpdir(), 'casalo-'));
+  const app = await baueServer({ db, register, version: 'v-test', umgebung: 'test' });
+  try {
+    const ein = await app.inject({ method: 'POST', url: '/api/einrichtung', payload: { name: 'Matthias', anmeldename: 'mk', kennwort: 'ein-langes-kennwort', bueroname: 'Knauff Hausverwaltung', bundesland: 'Nordrhein-Westfalen', musterprojekt: true } });
+    assert.equal(ein.statusCode, 200, ein.body);
+    const cookie = String(ein.headers['set-cookie']).split(';')[0]!;
+    const s = (await app.inject({ method: 'GET', url: '/api/schnappschuss', headers: { cookie } })).json();
+    const projekt = s.objekte.projekt[0].id;
+    assert.deepEqual(s.objekte.beschluss.map((b: any) => b.werte.nr).sort(), [1, 2]);
+    assert.equal(s.objekte.wartung.length, 3);
+    // Ergebnis eines Befehls: '' = ausgeführt, sonst der Grund der Ablehnung
+    const befehl = async (art: string, objektId: string, werte?: Record<string, unknown>, objekt = 'beschluss') => {
+      const r = await app.inject({ method: 'POST', url: '/api/befehle', headers: { cookie }, payload: { befehle: [{ id: randomUUID(), objekt, art, objektId, werte, gesehen: Number.MAX_SAFE_INTEGER }] } });
+      return String(r.json().ergebnis[0].fehler ?? '');
+    };
+    // Wartung: mit E-Mail-Adresse der Objektbetreuung erinnert Casalo zwei Wochen vor der Fälligkeit (zentrale Versandstelle)
+    const ich = s.objekte.benutzer.find((x: any) => x.werte.anmeldename === 'mk');
+    assert.equal(await befehl('aendern', ich.id, { email: 'mk@example.org' }, 'benutzer'), '');
+    const rwm = s.objekte.wartung.find((w: any) => w.werte.titel === 'Rauchwarnmelder prüfen');
+    assert.equal(await befehl('aendern', rwm.id, { naechste: '2030-03-10' }, 'wartung'), '');
+    const n = (await app.inject({ method: 'GET', url: '/api/schnappschuss', headers: { cookie } })).json().objekte.nachricht
+      .filter((x: any) => String(x.werte.betreff).startsWith('Pflichtprüfung fällig: Rauchwarnmelder') && x.werte.stand === 'wartet');
+    assert.deepEqual(n.map((x: any) => [x.werte.an, x.werte.faellig]), [['mk@example.org', '2030-02-24']]);
+    const b1 = s.objekte.beschluss[0].id;
+    assert.match(await befehl('aendern', b1, { wortlaut: 'anders' }), /Vermerk/);
+    assert.equal(await befehl('aendern', b1, { vermerk: 'angefochten am 01.12.' }), '');
+    assert.match(await befehl('loeschen', b1), /gelöscht|Recht/);
+
+    // Telefon: ohne Schlüssel nichts; Schlüssel liegt als Datei im Daten-Volume
+    assert.equal((await app.inject({ method: 'GET', url: '/api/telefon/konfig' })).statusCode, 401);
+    const token = readFileSync(path.join(process.env.DATEN_PFAD!, 'telefon.token'), 'utf8');
+    const t = { 'x-casalo-token': token };
+    const k = (await app.inject({ method: 'GET', url: '/api/telefon/konfig', headers: t })).json();
+    assert.equal(k.vollstaendig, false);
+    assert.equal(k.tel_fritzbox_host, 'fritz.box');
+    const start = (await app.inject({ method: 'POST', url: '/api/telefon/anruf', headers: t, payload: { nummer: '+49 201 111222' } })).json();
+    assert.equal(start.identifiziert, 'nummer', 'Clara Probe an der Nummer erkannt');
+    const aid = start.anruf_id;
+    let kx = (await app.inject({ method: 'GET', url: `/api/telefon/anruf/${aid}/kontext`, headers: t })).json();
+    assert.equal(kx.anrufer.nachname, 'Probe');
+    assert.equal(kx.persoenlich, undefined, 'ohne Rückfrage nichts Persönliches');
+    assert.equal((await app.inject({ method: 'POST', url: `/api/telefon/anruf/${aid}/pruefen`, headers: t, payload: { einheit: 'Wohnung 4', plz: '45127' } })).json().ergebnis, 'falsch');
+    assert.equal((await app.inject({ method: 'POST', url: `/api/telefon/anruf/${aid}/pruefen`, headers: t, payload: { einheit: 'Wohnung 3', plz: '45127' } })).json().ergebnis, 'eindeutig');
+    kx = (await app.inject({ method: 'GET', url: `/api/telefon/anruf/${aid}/kontext`, headers: t })).json();
+    assert.match(kx.persoenlich.hausgeld_monat, /€$/);
+    assert.ok(kx.gemeinschaften[0].naechste_versammlung, 'nächste Versammlung bekannt');
+    const v = (await app.inject({ method: 'POST', url: `/api/telefon/anruf/${aid}/vorgang`, headers: t, payload: { titel: 'Wasser im Keller', text: 'Rohrbruch im Keller', notfallart: 'wasser' } })).json();
+    assert.ok(v.vorgang_id);
+    assert.ok(['aufnehmen', 'weiterleiten'].includes(v.notfall.aktion));
+    if (v.notfall.aktion === 'weiterleiten') assert.equal(v.notfall.nummer, '0171 2345678', 'Notdienst des Dienstleisters');
+    await app.inject({ method: 'POST', url: `/api/telefon/anruf/${aid}/ende`, headers: t, payload: { dauer_s: 95, verlauf: [{ wer: 'ki', text: 'Guten Tag' }, { wer: 'anrufer', text: 'Wasser im Keller' }] } });
+    const s2 = (await app.inject({ method: 'GET', url: '/api/schnappschuss', headers: { cookie } })).json();
+    const a = s2.objekte.anruf.find((x: any) => x.id === aid).werte;
+    assert.deepEqual([a.erkannt, a.stand, a.dauer, a.fehlversuche], ['eindeutig', 'vorgang', 95, 1]);
+    assert.match(a.verlauf, /^KI: Guten Tag\nAnrufer:in: Wasser im Keller$/);
+    const vg = s2.objekte.vorgang.find((x: any) => x.id === v.vorgang_id).werte;
+    assert.deepEqual([vg.projekt, vg.art, vg.quelle, vg.dringend], [projekt, 'notfall', 'ki_telefon', true]);
+    // Einrichten: Schlüssel setzen geht nur mit Recht, Wert landet verschlüsselt – nie im Schnappschuss
+    assert.equal((await app.inject({ method: 'POST', url: '/api/telefon/geheimnis', headers: { cookie }, payload: { welches: 'deepgram', wert: 'dg-geheim' } })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/telefon/konfig', headers: t })).json().tel_deepgram_key, 'dg-geheim');
+    assert.ok(!JSON.stringify(s2).includes('dg-geheim'));
+  } finally { await app.close(); await weg(); }
+});

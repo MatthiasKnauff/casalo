@@ -23,10 +23,10 @@ const [plus, setPlus] = createSignal<HandyPlus | null>(null);
 /** Das ＋ der Leiste unten: der Hauptknopf („Neu“) der geöffneten Ansicht – nur in Apps, die am Handy alles können. */
 export { plus as handyPlus, setPlus as setHandyPlus };
 
-// Leiste unten: Vorgabe wie im bisherigen Bauportal (Start · Bautagebuch · Aufgaben · Adressen · Suche); fehlt eine App,
+// Leiste unten: Vorgabe Start · Objektbetreuung · Stammdaten · Adressen · Suche; fehlt eine App (Rechte),
 // rückt die nächste aus ERSATZ nach – vor die Suche, damit das ＋ immer in der Mitte steht.
-export const LEISTE_VORGABE = ['start', 'bautagebuch', 'aufgaben', 'adressen', 'suche'];
-export const ERSATZ = ['aufgaben', 'bautagebuch', 'adressen', 'dateien', 'bauzeitenplan', 'ava'];
+export const LEISTE_VORGABE = ['start', 'betreuung', 'stammdaten', 'adressen', 'suche'];
+export const ERSATZ = ['betreuung', 'stammdaten', 'adressen', 'dateien', 'hausgeld', 'versammlung'];
 /** Die gewählten Plätze aus der Darstellung („start,bautagebuch,…“) – leer: die Vorgabe. */
 export const handyleistePlaetze = (w: unknown): string[] => { const l = String(w ?? '').split(',').map((x) => x.trim()).filter(Boolean); return l.length ? l : LEISTE_VORGABE; };
 

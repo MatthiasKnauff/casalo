@@ -69,7 +69,7 @@ export function MailVersand() {
   return (
     <Rahmen schluessel="verwaltung.mail" inhalt={<section class="blatt frei"><Show when={z()} fallback={<p class="still-text">Wird geladen …</p>}>{(zeile) => (
       <Detailkarte modell={m()} zeile={zeile()} zusatz={() => (<>
-        <p class="still-text klein-text">Postfach des Büros – über das gehen alle Mails der Casalo, wenn niemand „von mir“ wählt. Jede Mail steht erst im Postausgang, Erinnerungen werden gebündelt.
+        <p class="still-text klein-text">Postfach des Büros – über das gehen alle Mails von Casalo, wenn niemand „von mir“ wählt. Jede Mail steht erst im Postausgang, Erinnerungen werden gebündelt.
           Eigene Postfächer richten die Benutzer:innen unter „Mein Konto“ ein.</p>
         <PostfachEinrichten postfach="buero" werte={zeile().werte} />
         <fieldset>

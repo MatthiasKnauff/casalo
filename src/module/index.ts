@@ -9,5 +9,8 @@ import { hausgeld } from './hausgeld/beipackzettel';
 import { projekte } from './projekte/beipackzettel';
 import { stammdaten } from './stammdaten/beipackzettel';
 import { verwaltung } from './verwaltung/beipackzettel';
+import { versammlungModul } from './versammlung/beipackzettel';
+import { betreuung } from './betreuung/beipackzettel';
+import { telefonModul } from './telefon/beipackzettel';
 
-export const register = new Modulregister([stammdaten, buchhaltung, bank, hausgeld, abrechnungModul, adressen, projekte, dateien, verwaltung]);
+export const register = new Modulregister([stammdaten, buchhaltung, bank, hausgeld, abrechnungModul, versammlungModul, betreuung, telefonModul, adressen, projekte, dateien, verwaltung]);

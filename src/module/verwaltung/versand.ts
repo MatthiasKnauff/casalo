@@ -46,7 +46,7 @@ export function pakete(nachrichten: E[], jetzt: Date, e: Einstellung): { pakete:
     for (const n of erinnerungen) { const a = `${String(n.werte.an).trim().toLowerCase()}|${String(n.werte.postfach ?? '')}`; je.set(a, [...(je.get(a) ?? []), n]); }
     for (const [k, l] of je) { const [an, postfach] = k.split('|') as [string, string]; aus.push(l.length === 1
       ? { an, postfach, ids: [l[0]!.id], betreff: String(l[0]!.werte.betreff ?? ''), text: String(l[0]!.werte.text ?? '') }
-      : { an, postfach, ids: l.map((n) => n.id), betreff: `${l.length} Erinnerungen aus der Casalo`,
+      : { an, postfach, ids: l.map((n) => n.id), betreff: `${l.length} Erinnerungen aus von Casalo`,
         text: l.map((n, i) => `${i + 1}. ${String(n.werte.betreff ?? '')}\n${String(n.werte.text ?? '').trim()}`).join('\n\n') }); }
   }
   return { pakete: aus, lauf };

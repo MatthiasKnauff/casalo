@@ -1,0 +1,244 @@
+// Oberfläche für Versammlung, Objektbetreuung und KI-Telefon über die Bausteine hinaus: Tagesordnung und Abstimmung in der Karte
+// der Versammlung, Umlaufbeschluss mit Stimmen, Wartung „erledigt“, Auftrag aus Vorgang, Rechnung buchen, Telefon einrichten.
+// Gerechnet wird in den Modulen (versammlung/rechnen.ts) – hier nur zeigen und als Befehle ausführen.
+import { For, Show, createMemo, createResource, createSignal } from 'solid-js';
+import type { Vorlage, Zeile } from '../kern/befehl';
+import { MEHRHEITEN, angenommen, fristGewahrt, stimmrechte, umlaufAuszaehlen, type Mehrheit, type Stimmprinzip } from '../module/versammlung/rechnen';
+import { WARTUNG_VORLAGEN } from '../module/betreuung/beipackzettel';
+import { datumPlus } from '../kern/datum';
+import { ausfuehren, ausfuehrenMehrere, lebende, sicht } from './unterbau/abgleich';
+import { darf, neueKennung, ruf } from './unterbau/api';
+import { hinweis } from './unterbau/meldungen';
+import { projektId } from './projekt';
+import { Auswahlliste } from './baukasten/auswahlliste';
+import { Dialog } from './baukasten/dialog';
+import { Formular } from './baukasten/formular';
+import { hole } from './casalo';
+
+const heute = () => new Date().toISOString().slice(0, 10);
+const datumText = (d: unknown) => String(d ?? '').split('-').reverse().join('.');
+const kontaktName = (id: unknown) => String(sicht.kontakt?.[String(id ?? '')]?.werte.name ?? '');
+const gemeinschaft = () => sicht.projekt?.[projektId() ?? '']?.werte ?? {};
+const prinzip = (): Stimmprinzip => (String(gemeinschaft().stimmprinzip || 'kopf') as Stimmprinzip);
+
+// ================= Versammlung =================
+
+/** Karte einer Versammlung: Frist, Tagesordnung, Abstimmung je TOP und Eintrag in die Beschluss-Sammlung. */
+export function VersammlungZusatz(p: { v: Zeile }) {
+  const schreiben = () => darf('top', 'schreiben');
+  const tops = () => hole('top').filter((t) => t.werte.versammlung === p.v.id).sort((a, b) => Number(a.werte.nr ?? 0) - Number(b.werte.nr ?? 0));
+  const rechte = createMemo(() => stimmrechte(prinzip(), hole('einheit'), hole('eigentum'), String(p.v.werte.datum ?? heute())));
+  const gesamtMea = () => hole('einheit').reduce((s, e) => s + Number(e.werte.mea ?? 0), 0);
+  const frist = () => (p.v.werte.einladung_am ? fristGewahrt(String(p.v.werte.einladung_am), String(p.v.werte.datum ?? '')) : null);
+  const neuerTop = () => ausfuehren({ objekt: 'top', art: 'anlegen', objektId: neueKennung(), werte: { projekt: projektId()!, versammlung: p.v.id, nr: tops().length + 1, titel: 'Neuer Tagesordnungspunkt', mehrheit: 'einfach' } }, 'TOP anlegen');
+  const ublich = () => {
+    const vorlage = [['Begrüßung, Feststellung der ordnungsgemäßen Einberufung', 'keine'], ['Bericht der Verwaltung und des Verwaltungsbeirats', 'keine'],
+      ['Beschluss über die Abrechnungsspitzen und Anpassung der Vorschüsse aus der Jahresabrechnung (§ 28 Abs. 2 WEG)', 'einfach'],
+      ['Beschluss über die Vorschüsse aus dem Wirtschaftsplan (§ 28 Abs. 1 WEG)', 'einfach'], ['Entlastung des Verwaltungsbeirats', 'einfach'], ['Verschiedenes (ohne Beschluss)', 'keine']] as const;
+    ausfuehrenMehrere(vorlage.map(([titel, mehrheit], i): Vorlage => ({ objekt: 'top', art: 'anlegen', objektId: neueKennung(), werte: { projekt: projektId()!, versammlung: p.v.id, nr: tops().length + i + 1, titel, mehrheit } })), 'Übliche Tagesordnung');
+  };
+  const setzen = (t: Zeile, werte: Record<string, unknown>) => ausfuehren({ objekt: 'top', art: 'aendern', objektId: t.id, werte: werte as never }, 'TOP ändern');
+  const ergebnisVon = (t: Zeile) => angenommen(String(t.werte.mehrheit || 'einfach') as Mehrheit, { ja: Number(t.werte.ja ?? 0), nein: Number(t.werte.nein ?? 0), enthaltung: Number(t.werte.enthaltung ?? 0),
+    jaMea: Number(t.werte.ja_mea ?? 0), gesamtMea: gesamtMea(), alle: rechte().reduce((s, r) => s + r.gewicht, 0) });
+  const eingetragen = (t: Zeile) => hole('beschluss').find((b) => b.werte.top === t.id);
+  const eintragen = (t: Zeile) => {
+    const ok = ergebnisVon(t);
+    if (ok === null) return;
+    ausfuehrenMehrere([
+      { objekt: 'top', art: 'aendern', objektId: t.id, werte: { ergebnis: ok ? 'angenommen' : 'abgelehnt' } },
+      { objekt: 'beschluss', art: 'anlegen', objektId: neueKennung(), werte: { projekt: projektId()!, datum: String(p.v.werte.datum ?? heute()), art: 'versammlung',
+        ort: `${String(p.v.werte.titel ?? '')}, ${String(p.v.werte.ort ?? '')}, TOP ${String(t.werte.nr ?? '')}`, gegenstand: String(t.werte.titel ?? ''),
+        wortlaut: String(t.werte.antrag || t.werte.titel || ''), ergebnis: ok ? 'angenommen' : 'abgelehnt', stimmen: `${Number(t.werte.ja ?? 0)} / ${Number(t.werte.nein ?? 0)} / ${Number(t.werte.enthaltung ?? 0)}`, top: t.id } },
+    ], `TOP ${String(t.werte.nr ?? '')} in die Beschluss-Sammlung`);
+  };
+  const zahl = (t: Zeile, feld: string) => (
+    <input class="zahl-eingabe kurz" type="text" inputmode="numeric" aria-label={feld} disabled={!schreiben() || !!eingetragen(t)} value={t.werte[feld] === null || t.werte[feld] === undefined ? '' : String(t.werte[feld])}
+      onChange={(e) => setzen(t, { [feld]: e.currentTarget.value === '' ? null : Number(e.currentTarget.value.replace(',', '.')) })} />
+  );
+  return (
+    <>
+      <fieldset><legend>Frist und Stimmrecht</legend>
+        <p class="still-text">{frist() === null ? 'Einladung noch nicht versandt – die Frist beträgt mindestens drei Wochen (§ 24 Abs. 4 WEG).' : frist() ? `Frist gewahrt (Einladung vom ${datumText(p.v.werte.einladung_am)}).` : `Achtung: Zwischen Einladung (${datumText(p.v.werte.einladung_am)}) und Versammlung liegen keine drei Wochen.`}</p>
+        <p class="still-text">Stimmprinzip: {prinzip() === 'kopf' ? 'Kopfprinzip' : prinzip() === 'mea' ? 'nach Miteigentumsanteilen' : 'je Einheit'} · {rechte().length} Stimmrechte · {gesamtMea()} MEA insgesamt</p>
+      </fieldset>
+      <fieldset><legend>Tagesordnung<span class="anzahl">{tops().length}</span></legend>
+        <For each={tops()} fallback={<p class="still-text">Noch keine Tagesordnungspunkte.</p>}>{(t) => {
+          const e = () => ergebnisVon(t);
+          return (
+            <div class="top-zeile">
+              <div class="reihe"><b>TOP {String(t.werte.nr ?? '')}</b>
+                <input class="feld-eingabe" type="text" aria-label="Gegenstand" disabled={!schreiben() || !!eingetragen(t)} value={String(t.werte.titel ?? '')} onChange={(x) => setzen(t, { titel: x.currentTarget.value })} /></div>
+              <textarea class="feld-eingabe" rows="2" aria-label="Beschlussvorschlag" placeholder="Beschlussvorschlag (Wortlaut)" disabled={!schreiben() || !!eingetragen(t)} value={String(t.werte.antrag ?? '')} onChange={(x) => setzen(t, { antrag: x.currentTarget.value })} />
+              <div class="reihe">
+                <Auswahlliste titel="Mehrheit" wert={String(t.werte.mehrheit || 'einfach')} optionen={MEHRHEITEN.map((m) => ({ wert: m.wert, titel: m.titel.split(' (')[0]! }))} onWert={(w) => setzen(t, { mehrheit: w })} />
+                <Show when={t.werte.mehrheit !== 'keine'}>
+                  <label class="still-text">Ja {zahl(t, 'ja')}</label><label class="still-text">Nein {zahl(t, 'nein')}</label><label class="still-text">Enth. {zahl(t, 'enthaltung')}</label>
+                  <Show when={t.werte.mehrheit === 'qualifiziert'}><label class="still-text">Ja in MEA {zahl(t, 'ja_mea')}</label></Show>
+                </Show>
+              </div>
+              <Show when={t.werte.mehrheit !== 'keine'}>
+                <div class="reihe">
+                  <span classList={{ ok: e() === true, rot: e() === false }}>{e() === null ? '' : e() ? '✓ angenommen' : '✗ abgelehnt'}</span>
+                  <Show when={eingetragen(t)} fallback={<Show when={darf('beschluss', 'schreiben') && (t.werte.ja !== null && t.werte.ja !== undefined)}><button class="knopf klein" onClick={() => eintragen(t)}>In die Beschluss-Sammlung</button></Show>}>
+                    {(b) => <span class="still-text">Beschluss Nr. {String(b().werte.nr ?? '')}</span>}
+                  </Show>
+                </div>
+              </Show>
+            </div>
+          );
+        }}</For>
+        <Show when={schreiben()}><div class="reihe"><button class="knopf" onClick={neuerTop}>TOP anlegen</button><Show when={!tops().length}><button class="knopf" onClick={ublich}>Übliche Tagesordnung</button></Show></div></Show>
+      </fieldset>
+    </>
+  );
+}
+
+/** Karte eines Umlaufbeschlusses: Stimmen je Stimmrecht, Auszählung, Ergebnis in die Beschluss-Sammlung. */
+export function UmlaufZusatz(p: { u: Zeile }) {
+  const tag = () => String(p.u.werte.versandt || heute());
+  const rechte = createMemo(() => stimmrechte(prinzip(), hole('einheit'), hole('eigentum'), tag()));
+  const stimmen = () => hole('stimme').filter((s) => s.werte.umlauf === p.u.id).sort((a, b) => String(a.werte.datum ?? '').localeCompare(String(b.werte.datum ?? '')));
+  const schluesselVon = (s: Zeile) => (prinzip() === 'kopf' ? String(s.werte.kontakt) : String(s.werte.einheit ?? ''));
+  const auszaehlung = createMemo(() => umlaufAuszaehlen(rechte(), stimmen().map((s) => ({ schluessel: schluesselVon(s), stimme: String(s.werte.stimme) }))));
+  const mehrheit = () => String(p.u.werte.mehrheit || 'allstimmig') as Mehrheit;
+  const ergebnis = () => angenommen(mehrheit(), auszaehlung());
+  const offen = () => rechte().filter((r) => !stimmen().some((s) => schluesselVon(s) === r.schluessel));
+  const name = (schluessel: string) => (prinzip() === 'kopf' ? kontaktName(schluessel)
+    : `${String(sicht.einheit?.[schluessel]?.werte.nr ?? '')} ${hole('eigentum').filter((e) => e.werte.einheit === schluessel && (!e.werte.bis || String(e.werte.bis) >= tag())).map((e) => kontaktName(e.werte.kontakt)).join(', ')}`);
+  const abstimmen = (schluessel: string, stimme: string) => {
+    const kontakt = prinzip() === 'kopf' ? schluessel : String(hole('eigentum').find((e) => e.werte.einheit === schluessel && (!e.werte.bis || String(e.werte.bis) >= tag()))?.werte.kontakt ?? '');
+    if (!kontakt) return;
+    ausfuehren({ objekt: 'stimme', art: 'anlegen', objektId: neueKennung(), werte: { projekt: projektId()!, umlauf: p.u.id, kontakt, ...(prinzip() === 'kopf' ? {} : { einheit: schluessel }), stimme, datum: heute(), weg: 'email' } }, 'Stimme eintragen');
+  };
+  const abschliessen = () => {
+    const ok = mehrheit() === 'allstimmig' ? ergebnis() === true : ergebnis() === true;
+    const a = auszaehlung();
+    ausfuehrenMehrere([
+      { objekt: 'umlauf', art: 'aendern', objektId: p.u.id, werte: { stand: ok ? 'zustande' : 'gescheitert' } },
+      ...(ok ? [{ objekt: 'beschluss', art: 'anlegen' as const, objektId: neueKennung(), werte: { projekt: projektId()!, datum: heute(), art: 'umlauf', ort: 'Umlaufverfahren (§ 23 Abs. 3 WEG)',
+        gegenstand: String(p.u.werte.gegenstand ?? ''), wortlaut: String(p.u.werte.antrag ?? ''), ergebnis: 'angenommen', stimmen: `${a.ja} / ${a.nein} / ${a.enthaltung}`, umlauf: p.u.id } }] : []),
+    ], `Umlaufbeschluss „${String(p.u.werte.gegenstand)}“ auswerten`);
+  };
+  return (
+    <fieldset><legend>Stimmen<span class="anzahl">{stimmen().length}</span></legend>
+      <p class="still-text">Ja {auszaehlung().ja} · Nein {auszaehlung().nein} · Enthaltung {auszaehlung().enthaltung} · offen {offen().length} von {rechte().length}</p>
+      <p classList={{ ok: ergebnis() === true, rot: ergebnis() === false }}>{ergebnis() ? '✓ Die nötige Mehrheit ist erreicht.' : mehrheit() === 'allstimmig' ? 'Zustande kommt der Beschluss nur, wenn alle zustimmen.' : 'Die Mehrheit ist (noch) nicht erreicht.'}</p>
+      <ul class="kontakt-projekte"><For each={rechte()}>{(r) => {
+        const s = () => stimmen().filter((x) => schluesselVon(x) === r.schluessel).at(-1);
+        return <li><span>{name(r.schluessel)}</span>
+          <Show when={darf('stimme', 'schreiben') && p.u.werte.stand !== 'zustande' && p.u.werte.stand !== 'gescheitert'} fallback={<span class="still-text">{String(s()?.werte.stimme ?? '–')}</span>}>
+            <span class="reihe">
+              <For each={['ja', 'nein', 'enthaltung']}>{(w) => <button class="knopf klein" classList={{ haupt: s()?.werte.stimme === w }} onClick={() => abstimmen(r.schluessel, w)}>{w === 'enthaltung' ? 'Enth.' : w === 'ja' ? 'Ja' : 'Nein'}</button>}</For>
+            </span>
+          </Show></li>;
+      }}</For></ul>
+      <Show when={darf('beschluss', 'schreiben') && p.u.werte.stand !== 'zustande' && p.u.werte.stand !== 'gescheitert'}>
+        <div class="reihe"><button class="knopf haupt" disabled={!!offen().length && ergebnis() !== false} onClick={abschliessen}>Ergebnis feststellen</button></div>
+      </Show>
+    </fieldset>
+  );
+}
+
+// ================= Objektbetreuung =================
+
+/** Übliche Pflichtprüfungen und Wartungen für die gewählte Gemeinschaft anlegen (was es schon gibt, bleibt). */
+export function wartungenAnlegen(): void {
+  const projekt = projektId();
+  if (!projekt) { hinweis('Bitte oben eine Gemeinschaft wählen.', { art: 'fehler' }); return; }
+  const da = new Set(hole('wartung').map((w) => String(w.werte.titel).toLowerCase()));
+  const neu = WARTUNG_VORLAGEN.filter((w) => !da.has(w.titel.toLowerCase()));
+  if (!neu.length) { hinweis('Alle üblichen Prüfungen sind schon da.'); return; }
+  ausfuehrenMehrere(neu.map((w): Vorlage => ({ objekt: 'wartung', art: 'anlegen', objektId: neueKennung(), werte: { projekt, titel: w.titel, intervall: w.intervall, pflicht: w.pflicht, grundlage: w.grundlage } })), 'Übliche Prüfungen anlegen');
+  hinweis(`${neu.length} Prüfungen angelegt – bitte bei jeder das letzte Datum eintragen; was es in dieser Gemeinschaft nicht gibt, löschen.`);
+}
+
+export function WartungZusatz(p: { w: Zeile }) {
+  const erledigt = () => ausfuehren({ objekt: 'wartung', art: 'aendern', objektId: p.w.id, werte: { letzte: heute(), naechste: datumPlus(heute(), { monate: Number(p.w.werte.intervall || 12) }) } }, 'Wartung erledigt');
+  const ueberfaellig = () => !!p.w.werte.naechste && String(p.w.werte.naechste) < heute();
+  return (
+    <fieldset><legend>Fälligkeit</legend>
+      <p classList={{ rot: ueberfaellig() }}>{p.w.werte.naechste ? `${ueberfaellig() ? 'Überfällig seit' : 'Fällig am'} ${datumText(p.w.werte.naechste)}` : 'Noch kein Datum – bitte „zuletzt am“ eintragen oder „Heute erledigt“.'}</p>
+      <Show when={darf('wartung', 'schreiben')}><div class="reihe"><button class="knopf haupt" onClick={erledigt}>Heute erledigt</button></div></Show>
+    </fieldset>
+  );
+}
+
+/** Karte eines Vorgangs: Auftrag an einen Dienstleister erteilen (mit Verweis zurück). */
+export function VorgangZusatz(p: { v: Zeile }) {
+  const [firma, setFirma] = createSignal('');
+  const auftraege = () => hole('auftrag').filter((a) => a.werte.vorgang === p.v.id);
+  const firmen = () => lebende('kontakt').filter((k) => k.werte.art === 'firma').sort((a, b) => String(a.werte.name).localeCompare(String(b.werte.name), 'de'));
+  const erteilen = () => {
+    if (!firma()) { hinweis('Bitte den Dienstleister wählen.', { art: 'fehler' }); return; }
+    ausfuehrenMehrere([
+      { objekt: 'auftrag', art: 'anlegen', objektId: neueKennung(), werte: { projekt: projektId()!, titel: String(p.v.werte.titel ?? ''), firma: firma(), stand: 'erteilt', erteilt: heute(),
+        termin: String(p.v.werte.faellig || datumPlus(heute(), { tage: p.v.werte.dringend ? 1 : 14 })), vorgang: p.v.id, beschreibung: String(p.v.werte.beschreibung ?? '') } },
+      { objekt: 'vorgang', art: 'aendern', objektId: p.v.id, werte: { stand: 'in_arbeit' } },
+    ], 'Auftrag erteilen');
+  };
+  return (
+    <fieldset><legend>Aufträge<span class="anzahl">{auftraege().length}</span></legend>
+      <ul class="kontakt-projekte"><For each={auftraege()}>{(a) => <li><span>{kontaktName(a.werte.firma)} · {String(a.werte.stand ?? '')}{a.werte.termin ? ` · bis ${datumText(a.werte.termin)}` : ''}</span></li>}</For></ul>
+      <Show when={darf('auftrag', 'schreiben')}>
+        <div class="reihe"><Auswahlliste titel="Dienstleister" platzhalter="Dienstleister …" wert={firma() || null} optionen={firmen().map((k) => ({ wert: k.id, titel: `${String(k.werte.name)}${k.werte.gewerk ? ` (${String(k.werte.gewerk)})` : ''}` }))} onWert={setFirma} />
+          <button class="knopf" onClick={erteilen}>Auftrag erteilen</button></div>
+      </Show>
+    </fieldset>
+  );
+}
+
+/** Karte eines Auftrags: freigegebene Rechnung als Kostenbuchung buchen (Hausgeld- oder Rücklagenkonto). */
+export function AuftragZusatz(p: { a: Zeile }) {
+  const gebucht = () => hole('buchung').find((b) => b.werte.kennung === `auftrag|${p.a.id}`);
+  const konto = () => hole('bankkonto').find((k) => k.werte.art === (p.a.werte.aus_ruecklage ? 'ruecklage' : 'hausgeld')) ?? hole('bankkonto')[0];
+  const buchen = () => {
+    const w = p.a.werte;
+    if (!w.rechnung || !w.kostenart || !konto()) { hinweis('Für die Buchung fehlen Rechnungsbetrag, Kostenart oder ein Bankkonto.', { art: 'fehler' }); return; }
+    ausfuehrenMehrere([
+      { objekt: 'buchung', art: 'anlegen', objektId: neueKennung(), werte: { projekt: projektId()!, datum: heute(), art: 'kosten', betrag: -Number(w.rechnung), bankkonto: konto()!.id, kostenart: String(w.kostenart),
+        text: `${kontaktName(w.firma)}: ${String(w.titel ?? '')}`, beleg: String(w.rechnung_nr ?? ''), ...(w.rechnung_datum ? { belegdatum: String(w.rechnung_datum) } : {}), partner: String(w.firma),
+        ...(w.arbeitskosten !== null && w.arbeitskosten !== undefined && w.arbeitskosten !== '' ? { arbeitskosten: Number(w.arbeitskosten) } : {}), kennung: `auftrag|${p.a.id}` } },
+      { objekt: 'auftrag', art: 'aendern', objektId: p.a.id, werte: { stand: 'abgerechnet' } },
+    ], 'Rechnung buchen');
+  };
+  return (
+    <Show when={darf('buchung', 'schreiben') && p.a.werte.freigegeben}>
+      <fieldset><legend>Buchung</legend>
+        <Show when={gebucht()} fallback={<><p class="still-text">Bucht {String(p.a.werte.rechnung ?? '–')} € auf „{String(konto()?.werte.name ?? 'kein Konto')}“ (wenn bezahlt; sonst nach dem Kontoauszug zuordnen).</p>
+          <div class="reihe"><button class="knopf haupt" onClick={buchen}>Rechnung buchen</button></div></>}>
+          {(b) => <p class="still-text">Gebucht als {String(b().werte.nr ?? '')}.</p>}
+        </Show>
+      </fieldset>
+    </Show>
+  );
+}
+
+// ================= KI-Telefon =================
+
+/** Karte der Telefon-Einstellungen: Kennwort und Schlüssel (verschlüsselt), Stand des Containers, Schlüssel erneuern. */
+export function TelefonZusatz() {
+  const [z, { refetch }] = createResource(() => ruf<{ geheim: Record<string, boolean>; container: { angemeldet: boolean; text: string; version: string; aktuell: boolean } | null }>('/api/telefon/zustand'));
+  const [setzen, setSetzen] = createSignal<{ welches: string; titel: string } | null>(null);
+  const zeile = (welches: string, titel: string) => (
+    <div class="reihe"><span>{titel}: {z()?.geheim[welches] ? 'gesetzt' : <span class="rot">fehlt</span>}</span><button class="knopf klein" onClick={() => setSetzen({ welches, titel })}>{z()?.geheim[welches] ? 'Ändern' : 'Eintragen'}</button></div>
+  );
+  return (
+    <Show when={darf('telefon', 'schreiben')}>
+      <fieldset><legend>Zugänge</legend>
+        <Show when={z()}>
+          {zeile('sip', 'Kennwort des IP-Telefons (Fritzbox)')}
+          {zeile('deepgram', 'Deepgram-Schlüssel (Spracherkennung)')}
+          {zeile('claude', 'Claude-Schlüssel (KI)')}
+          <p class="still-text">{z()!.container ? (z()!.container!.aktuell ? `Telefon-Container meldet sich: ${z()!.container!.angemeldet ? 'an der Fritzbox angemeldet' : 'nicht angemeldet'}${z()!.container!.text ? ` – ${z()!.container!.text}` : ''}` : 'Der Telefon-Container hat sich seit drei Minuten nicht gemeldet.') : 'Der Telefon-Container hat sich noch nicht gemeldet.'}</p>
+          <div class="reihe"><button class="knopf still" onClick={async () => { await ruf('/api/telefon/schluessel-neu', {}); hinweis('Neuer Schlüssel – der Container im selben Stack übernimmt ihn sofort.'); void refetch(); }}>Schlüssel für den Container erneuern</button></div>
+        </Show>
+      </fieldset>
+      <Show when={setzen()}>{(s) =>
+        <Dialog titel={s().titel} onAbbrechen={() => setSetzen(null)} knoepfe={<button class="knopf" onClick={() => setSetzen(null)}>Abbrechen</button>}>
+          <Formular knopf="Speichern" pfad="/api/telefon/geheimnis" fest={{ welches: s().welches }} felder={[{ name: 'wert', titel: s().titel, typ: 'password', auto: 'new-password' }]}
+            onFertig={() => { setSetzen(null); hinweis('Gespeichert – der Telefon-Container übernimmt es innerhalb einer Minute.'); void refetch(); }} />
+        </Dialog>}
+      </Show>
+    </Show>
+  );
+}

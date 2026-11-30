@@ -1,5 +1,6 @@
 // Ansichten der Module. Die Ansicht eines Objekts kommt von selbst (ObjektAnsicht: Baum, Tabelle, Detailkarte im Rahmen).
 // Hier steht nur, was ein Modul darüber hinaus zeigt – und was es an den Bausteinen über die Stellschrauben einstellt.
+import { AuftragZusatz, TelefonZusatz, UmlaufZusatz, VersammlungZusatz, VorgangZusatz, WartungZusatz, wartungenAnlegen } from './casalo-betrieb';
 import { BuchungZusatz, EinheitEigentuemer, Hausgeldkonten, Jahresabrechnung, Lastschriftlauf, PlanBearbeiten, Salden, SonderumlageZusatz, Steuer35a, UmsatzBuchen, Vermoegensbericht, kontenrahmenAnlegen, kontoauszugEinlesen, vorschlaegeBuchen, vorschlagSpalte } from './casalo';
 import { MeineUnterschrift } from './baukasten/unterschrift';
 import { HandyGeraete } from './handy';
@@ -366,6 +367,13 @@ const ANPASSUNG: Record<string, Anpassung> = {
   lastschrift: { kartenZusatz: (z) => <Lastschriftlauf lauf={z} /> },
   sonderumlage: { kartenZusatz: (z) => <SonderumlageZusatz s={z} /> },
   einheit: { kartenZusatz: (z) => <EinheitEigentuemer e={z} /> },
+  versammlung: { kartenZusatz: (z) => <VersammlungZusatz v={z} /> },
+  umlauf: { kartenZusatz: (z) => <UmlaufZusatz u={z} /> },
+  vorgang: { kartenZusatz: (z) => <VorgangZusatz v={z} /> },
+  auftrag: { kartenZusatz: (z) => <AuftragZusatz a={z} /> },
+  wartung: { kartenZusatz: (z) => <WartungZusatz w={z} />,
+    knoepfe: () => (darf('wartung', 'schreiben') ? [{ titel: 'Übliche Prüfungen anlegen', zeichen: 'liste', gruppe: 'Wartung', tun: () => wartungenAnlegen() }] : []) },
+  telefon: { kartenZusatz: () => <TelefonZusatz /> },
   projekt: {
     kachel: (z) => <ProjektKachel projekt={z} />,   // Projekte als Karten (wie im bisherigen Bauportal)
     kartenZusatz: (z) => <><OrdnerWahl projekt={z} /><Beteiligte projekt={z} /><Mitglieder projekt={z} /></>,

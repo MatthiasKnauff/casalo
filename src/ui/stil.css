@@ -2047,5 +2047,9 @@ table.bericht tfoot td { font-weight: 600; border-bottom: 0; }
 table.bericht td.rot, .rot { color: var(--gefahr); }
 table.bericht input.zahl-eingabe { width: 110px; text-align: right; font: inherit; padding: 3px 6px; border: 1px solid var(--rand); border-radius: 6px; background: var(--flaeche); color: inherit; }
 ul.pruefungen { list-style: none; padding: 0; margin: 8px 0 16px; display: grid; gap: 4px; }
-ul.pruefungen li.ok { color: var(--text-still); } ul.pruefungen li.rot { color: var(--gefahr); font-weight: 600; }
+ul.pruefungen li.ok { color: var(--gut); } ul.pruefungen li.rot { color: var(--gefahr); font-weight: 600; }
 .blatt h3 { margin: 22px 0 6px; font-size: 15px; }
+.top-zeile { border-top: 1px solid var(--rand); padding: 8px 0; display: grid; gap: 6px; }
+.top-zeile .feld-eingabe { width: 100%; font: inherit; padding: 4px 6px; border: 1px solid var(--rand); border-radius: 6px; background: var(--flaeche); color: inherit; }
+input.zahl-eingabe.kurz { width: 56px; font: inherit; padding: 2px 4px; border: 1px solid var(--rand); border-radius: 6px; text-align: right; background: var(--flaeche); color: inherit; }
+.ok { color: var(--gut); }

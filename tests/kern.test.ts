@@ -359,7 +359,7 @@ test('Server: Einrichtungsassistent, Anmeldung, Kennwort, Befehle, gefilterter L
     const cookie = (await ruf('/api/anmelden', { body: { anmeldename: 'mk', kennwort: 'ein-langes-kennwort' } })).cookie!;
     const z = (await ruf('/api/zustand', { cookie })).daten;
     assert.equal(z.benutzer.admin, true);
-    assert.deepEqual(z.module.map((m: any) => m.id), ['stammdaten', 'buchhaltung', 'bank', 'hausgeld', 'abrechnung', 'adressen', 'projekte', 'dateien', 'verwaltung']);
+    assert.deepEqual(z.module.map((m: any) => m.id), ['stammdaten', 'buchhaltung', 'bank', 'hausgeld', 'abrechnung', 'versammlung', 'betreuung', 'telefon', 'adressen', 'projekte', 'dateien', 'verwaltung']);
     assert.equal(z.rechte.kontakt.loeschen, true);
     const s0 = (await ruf('/api/schnappschuss', { cookie })).daten;
     assert.equal(s0.objekte.buero[0].werte.name, 'GK3');

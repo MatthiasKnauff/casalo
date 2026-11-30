@@ -45,7 +45,7 @@ async function dienst<T>(pfad: string, body: unknown): Promise<T> {
     r = await fetch(`${process.env.KIDIENST_URL ?? 'http://kidienst:8000'}${pfad}`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-schluessel': process.env.DIENST_SCHLUESSEL ?? '' }, body: JSON.stringify(body), signal: AbortSignal.timeout(330000),
     });
-  } catch { throw new Ablehnung('Der KI-Ausgang der Casalo antwortet nicht'); }
+  } catch { throw new Ablehnung('Der KI-Ausgang von Casalo antwortet nicht'); }
   const d = (await r.json().catch(() => ({}))) as T & { fehler?: string };
   if (!r.ok) throw new Ablehnung(d.fehler ?? `Der KI-Ausgang meldet Fehler ${r.status}`);
   return d;

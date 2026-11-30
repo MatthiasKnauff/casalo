@@ -185,7 +185,7 @@ export async function pdfAus(html: string): Promise<Buffer> {
     r = await fetch(`${process.env.DRUCKDIENST_URL ?? 'http://druckdienst:8000'}/pdf`, {
       method: 'POST', headers: { 'content-type': 'text/html; charset=utf-8', 'x-schluessel': process.env.DIENST_SCHLUESSEL ?? '' }, body: html, signal: AbortSignal.timeout(90000),
     });
-  } catch { throw new Ablehnung('Der Druckdienst der Casalo antwortet nicht'); }
+  } catch { throw new Ablehnung('Der Druckdienst von Casalo antwortet nicht'); }
   if (!r.ok) throw new Ablehnung(((await r.json().catch(() => ({}))) as { fehler?: string }).fehler ?? `Der Druckdienst meldet Fehler ${r.status}`);
   return Buffer.from(await r.arrayBuffer());
 }

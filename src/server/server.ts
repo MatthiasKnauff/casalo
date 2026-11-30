@@ -24,6 +24,7 @@ import { ALLES_GESEHEN, Ablehnung, befehlAusfuehren, befehleSeit, schnappschuss,
 import * as anm from './anmeldung';
 import { versionKopieren, versionsregelnAnmelden } from './versionen';
 import { ablageRouten } from './ablage';
+import { telefonRouten, telefonSchluessel } from './telefon';
 import { uebernahmeRouten } from './uebernahme';
 import { druckRouten } from './druck';
 import { kiRouten } from './ki';
@@ -239,6 +240,8 @@ export async function baueServer(e: Einstellungen): Promise<FastifyInstance> {
   handyRouten(app, { db, nurAngemeldet, sitzungSetzen: async (req, reply, id) => { setzeCookie(req, reply, await anm.sitzungAnlegen(db, id)); } });
   liveRouten(app, { db, register, nurAngemeldet, nachBefehlen: () => void verteilen() });
   skizzeRouten(app, { nurAngemeldet });
+  telefonRouten(app, { db, register, nurAngemeldet, nachBefehlen: () => void verteilen() });
+  void telefonSchluessel(db).catch((x) => console.warn(`Telefon-Schlüssel: ${(x as Error).message}`));
   druckRouten(app, { db, register, umgebung: e.umgebung, nurAngemeldet, nachBefehlen: () => void verteilen() });
   kiRouten(app, { db, nurAngemeldet });
   adressenRouten(app, { db, register, nurAngemeldet });

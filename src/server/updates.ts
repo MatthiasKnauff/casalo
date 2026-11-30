@@ -24,7 +24,7 @@ interface Katalogdatei { id: string; version: number; stand: string; eintraege: 
 async function holen(adresse: string): Promise<Buffer> {
   let r: Response;
   try { r = await fetch(adresse, { signal: AbortSignal.timeout(30000), headers: { accept: 'application/json', 'user-agent': 'bauportal' } }); }
-  catch { throw new Ablehnung('Der Server der Casalo erreicht das Internet nicht – die Updates lassen sich gerade nicht abfragen'); }
+  catch { throw new Ablehnung('Der Server von Casalo erreicht das Internet nicht – die Updates lassen sich gerade nicht abfragen'); }
   if (!r.ok) throw new Ablehnung(`Die Abfrage ist fehlgeschlagen (Fehler ${r.status})`);
   const b = Buffer.from(await r.arrayBuffer());
   if (b.length > GRENZE) throw new Ablehnung('Die Antwort ist unerwartet groß');

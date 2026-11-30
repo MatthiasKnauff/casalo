@@ -221,7 +221,7 @@ export async function pdfMitSkizze(daten: Uint8Array, zeilen: { werte: Record<st
     }
     // unten links (wie gezeigt): die Höhe der Seite in Tausendsteln ihrer gezeigten Breite
     const [x, y] = aufSeite([12, ((r % 180 === 0 ? c.height : c.width) / s) - 10], box, r);
-    seite.drawText(lesbar(`kommentiert am ${zeit} (Skizze aus der Casalo)`), { x, y, size: Math.max(6, 12 * s), font: schrift, color: rgb(0.88, 0.2, 0.17), rotate: degrees(r) });
+    seite.drawText(lesbar(`kommentiert am ${zeit} (Skizze aus von Casalo)`), { x, y, size: Math.max(6, 12 * s), font: schrift, color: rgb(0.88, 0.2, 0.17), rotate: degrees(r) });
   }
   return dok.save();
 }

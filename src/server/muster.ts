@@ -40,7 +40,7 @@ export async function musterWeg(anlegen: Anlegen, verantwortlich: string, jetzt 
   const P = [
     { name: 'Anna Muster', strasse: 'Lindenallee 7', iban: 'DE02120300000000202051', e: ['W01'], last: true },
     { name: 'Ben Beispiel', strasse: 'Lindenallee 7', iban: 'DE02500105170137075030', e: ['W02'] },
-    { name: 'Clara Probe', strasse: 'Am Hang 3', iban: 'DE89370400440532013000', e: ['W03', 'SP1'], last: true },
+    { name: 'Clara Probe', strasse: 'Am Hang 3', iban: 'DE89370400440532013000', e: ['W03', 'SP1'], last: true, telefon: '0201 111222' },
     { name: 'Dieter Alt', strasse: 'Lindenallee 7', iban: 'DE02700100800030876808', e: ['W04'], bis: `${j}-06-30` },
     { name: 'Emine Neu', strasse: 'Lindenallee 7', iban: 'DE02100100100006820101', e: ['W04'], von: `${j}-07-01`, last: true },
     { name: 'Frank Gross', strasse: 'Parkweg 12', iban: 'DE02300209000106531065', e: ['W05'] },
@@ -48,7 +48,7 @@ export async function musterWeg(anlegen: Anlegen, verantwortlich: string, jetzt 
   const eigentum: { id: string; werte: Record<string, unknown> }[] = [];
   for (const p of P) {
     const kid = randomUUID();
-    await anlegen('kontakt', { name: p.name, art: 'eigentuemer', strasse: p.strasse, plz: '45127', ort: 'Essen', email: `${p.name.split(' ')[0]!.toLowerCase()}@example.org` }, kid);
+    await anlegen('kontakt', { name: p.name, art: 'eigentuemer', strasse: p.strasse, plz: '45127', ort: 'Essen', email: `${p.name.split(' ')[0]!.toLowerCase()}@example.org`, ...(p.telefon ? { telefon: p.telefon } : {}) }, kid);
     for (const n of p.e) {
       const id = randomUUID();
       const werte = { projekt, einheit: nr(n), kontakt: kid, von: p.von ?? `${jahr - 5}-01-01`, ...(p.bis ? { bis: p.bis } : {}), zahlart: p.last ? 'lastschrift' : 'ueberweisung', iban: p.iban,
@@ -115,5 +115,33 @@ export async function musterWeg(anlegen: Anlegen, verantwortlich: string, jetzt 
     { datum: `${jetztJ}-01-20`, betrag: -250, name: 'Hausmeisterdienst Rhein-Ruhr GmbH', iban: '', zweck: 'Rechnung 2026-117 Hausmeister' },
   ];
   for (const u of umsaetze) await anlegen('umsatz', { projekt, bankkonto: hk, stand: 'neu', ...u, ref: umsatzRef({ ...u, eigeneIban: '' }, 'muster') });
+  // Versammlung des laufenden Jahres (geplant) mit Tagesordnung; Beschlüsse der letzten Versammlung in der Sammlung
+  const vers = randomUUID(), versDatum = new Date(jetzt.getTime() + 60 * 86400000).toISOString().slice(0, 10);
+  await anlegen('versammlung', { projekt, titel: `Ordentliche Eigentümerversammlung ${versDatum.slice(0, 4)}`, art: 'ordentlich', datum: versDatum, uhrzeit: '18:00', ort: 'Gemeindesaal, Lindenallee 2', online: true, stand: 'geplant' }, vers);
+  const tops: [string, string, string][] = [
+    ['Begrüßung, Feststellung der ordnungsgemäßen Einberufung', 'keine', ''],
+    [`Beschluss über die Abrechnungsspitzen ${jahr} (§ 28 Abs. 2 WEG)`, 'einfach', `Die Abrechnungsspitzen aus den Einzelabrechnungen ${jahr} werden beschlossen; Nachzahlungen sind einen Monat nach Beschluss fällig, Guthaben werden erstattet.`],
+    ['Erneuerung der Haustür-Schließanlage', 'einfach', 'Die Verwaltung wird beauftragt, die Schließanlage nach dem günstigsten von drei Angeboten bis 3.000 € brutto zu erneuern; die Kosten trägt die Erhaltungsrücklage.'],
+    ['Balkonkraftwerke an den Balkonen (bauliche Veränderung, § 20 WEG)', 'einfach', 'Jede:r Eigentümer:in darf auf eigene Kosten ein steckerfertiges Balkonkraftwerk bis 800 W am Balkongeländer anbringen.'],
+    ['Verschiedenes (ohne Beschluss)', 'keine', ''],
+  ];
+  for (const [i, [titel, mehrheit, antrag]] of tops.entries()) await anlegen('top', { projekt, versammlung: vers, nr: i + 1, titel, mehrheit, antrag });
+  await anlegen('beschluss', { projekt, datum: `${jahr - 1}-11-20`, art: 'versammlung', ort: 'Ordentliche Eigentümerversammlung, TOP 3', gegenstand: `Wirtschaftsplan ${jahr}`, wortlaut: `Der Wirtschaftsplan ${jahr} mit den Einzelwirtschaftsplänen wird beschlossen; die Vorschüsse sind monatlich zum 3. fällig.`, ergebnis: 'angenommen', stimmen: '5 / 0 / 0' });
+  await anlegen('beschluss', { projekt, datum: `${jahr - 1}-11-20`, art: 'versammlung', ort: 'Ordentliche Eigentümerversammlung, TOP 4', gegenstand: 'Erneuerung der Dachrinnen', wortlaut: 'Die Dachrinnen werden für bis zu 4.500 € erneuert; die Kosten werden der Erhaltungsrücklage entnommen.', ergebnis: 'angenommen', stimmen: '4 / 1 / 0' });
+
+  // Objektbetreuung: Wartungsplan, ein offener Vorgang mit Auftrag, Versicherung, Notfallregel
+  const hm = randomUUID(), rwm = randomUUID();
+  await anlegen('kontakt', { name: 'Rauchmelder-Service West', art: 'firma', gewerk: 'Rauchwarnmelder', telefon: '0201 765432', ort: 'Essen' }, rwm);
+  await anlegen('kontakt', { name: 'Sanitär Schmitz', art: 'firma', gewerk: 'Sanitär', telefon: '0201 445566', notdienst: '0171 2345678', ort: 'Essen' }, hm);
+  await anlegen('wartung', { projekt, titel: 'Rauchwarnmelder prüfen', pflicht: true, intervall: 12, letzte: `${jahr}-03-10`, naechste: `${jahr + 1}-03-10`, firma: rwm, grundlage: 'Landesbauordnung, DIN 14676', kostenart: ka['4140'] });
+  await anlegen('wartung', { projekt, titel: 'Heizungsanlage warten', pflicht: false, intervall: 12, letzte: `${jahr}-09-01`, naechste: `${jahr + 1}-09-01`, grundlage: 'Herstellervorgaben, GEG', kostenart: ka['4150'] });
+  await anlegen('wartung', { projekt, titel: 'Spielplatz-Sichtkontrolle und Hauptinspektion', pflicht: true, intervall: 12, letzte: `${jahr - 1}-06-01`, naechste: `${jahr}-06-01`, grundlage: 'DIN EN 1176-7 (Verkehrssicherung)' });
+  const vg = randomUUID();
+  await anlegen('vorgang', { projekt, titel: 'Tropfender Wasserhahn im Waschkeller', art: 'schaden', stand: 'in_arbeit', eingang: `${jahr + 1}-01-12`, quelle: 'telefon', einheit: nr('W02'), beschreibung: 'Der Wasserhahn im Waschkeller tropft stark, Pfütze am Boden.' }, vg);
+  await anlegen('auftrag', { projekt, titel: 'Wasserhahn Waschkeller erneuern', firma: hm, stand: 'erteilt', erteilt: `${jahr + 1}-01-13`, termin: `${jahr + 1}-01-20`, betrag: 180, kostenart: ka['4200'], vorgang: vg });
+  const vers1 = randomUUID();
+  await anlegen('kontakt', { name: 'Rhein-Ruhr Versicherung AG', art: 'firma', gewerk: 'Versicherung', ort: 'Düsseldorf' }, vers1);
+  await anlegen('police', { projekt, art: 'gebaeude', versicherer: vers1, nummer: 'WG-4711-0815', beitrag: 2087.5, selbstbehalt: 250, ablauf: `${jahr + 1}-01-01`, summe: 'Wert 1914: 28.000 M' });
+  await anlegen('notfallregel', { notfallart: 'wasser', gemeinschaft: projekt, aktion: 'weiterleiten', firma: hm, ansage: 'Ich verbinde Sie mit dem Notdienst von Sanitär Schmitz.' });
   return projekt;
 }

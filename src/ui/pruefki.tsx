@@ -14,7 +14,7 @@ export function PruefSchluessel(p: { zugang: Zeile }) {
     try { setSchluessel((await ruf<{ schluessel: string }>('/api/pruefer/schluessel', { zugang: p.zugang.id })).schluessel); }
     catch (e) { hinweis((e as Error).message); }
   };
-  const anleitung = () => `Du prüfst die Casalo und berätst uns. Schnittstelle: ${location.origin}/api/pruefer\nJede Anfrage mit dem Kopf „Authorization: Bearer ${schluessel()}“. Beginne mit GET /api/pruefer – dort stehen Auftrag, Regeln und alle Wege. Ratschläge schickst du mit POST /api/pruefer/ratschlag.`;
+  const anleitung = () => `Du prüfst Casalo und berätst uns. Schnittstelle: ${location.origin}/api/pruefer\nJede Anfrage mit dem Kopf „Authorization: Bearer ${schluessel()}“. Beginne mit GET /api/pruefer – dort stehen Auftrag, Regeln und alle Wege. Ratschläge schickst du mit POST /api/pruefer/ratschlag.`;
   return (
     <fieldset>
       <legend>Schlüssel</legend>
