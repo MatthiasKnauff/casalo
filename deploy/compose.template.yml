@@ -19,6 +19,9 @@ services:
       DRUCKDIENST_URL: http://druckdienst:8000
       KIDIENST_URL: http://kidienst:8000
       DIENST_SCHLUESSEL: ${DB_PASSWORT:-casalo}
+      # Notfallzugang (Kennwort vergessen): setzt die Deploy-Automatik über „Zugang setzen“ nur für einen Neustart
+      NOTFALL_ANMELDENAME: ${NOTFALL_ANMELDENAME:-}
+      NOTFALL_KENNWORT: ${NOTFALL_KENNWORT:-}
     volumes:
       - daten:/data
 
