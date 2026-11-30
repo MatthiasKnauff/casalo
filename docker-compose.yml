@@ -3,7 +3,7 @@
 # Die Datenbank und die Dienste sind nur für die App erreichbar (kein Port nach außen).
 services:
   app:
-    image: ghcr.io/matthiasknauff/casalo:test-431b336
+    image: ghcr.io/matthiasknauff/casalo:test-10eef96
     container_name: casalo-test
     restart: unless-stopped
     depends_on:
@@ -19,6 +19,9 @@ services:
       DRUCKDIENST_URL: http://druckdienst:8000
       KIDIENST_URL: http://kidienst:8000
       DIENST_SCHLUESSEL: ${DB_PASSWORT:-casalo}
+      # Notfallzugang (Kennwort vergessen): setzt die Deploy-Automatik über „Zugang setzen“ nur für einen Neustart
+      NOTFALL_ANMELDENAME: ${NOTFALL_ANMELDENAME:-}
+      NOTFALL_KENNWORT: ${NOTFALL_KENNWORT:-}
     volumes:
       - daten:/data
 
@@ -41,7 +44,7 @@ services:
 
   # Dateidienst: spricht mit dem Dateiserver (Ablage der Originale). Merkt sich nichts.
   dateidienst:
-    image: ghcr.io/matthiasknauff/casalo-dateidienst:test-431b336
+    image: ghcr.io/matthiasknauff/casalo-dateidienst:test-10eef96
     container_name: casalo-test-dateidienst
     restart: unless-stopped
     environment:
@@ -50,7 +53,7 @@ services:
 
   # Druckdienst: macht aus der fertigen Seite das PDF (Abrechnungen, Einladungen, Mahnungen). Merkt sich nichts.
   druckdienst:
-    image: ghcr.io/matthiasknauff/casalo-druckdienst:test-431b336
+    image: ghcr.io/matthiasknauff/casalo-druckdienst:test-10eef96
     container_name: casalo-test-druckdienst
     restart: unless-stopped
     environment:
@@ -59,7 +62,7 @@ services:
 
   # KI-Ausgang: die eine Stelle, die mit einer KI spricht (Anonymisierung, Protokoll, Kostendeckel).
   kidienst:
-    image: ghcr.io/matthiasknauff/casalo-kidienst:test-431b336
+    image: ghcr.io/matthiasknauff/casalo-kidienst:test-10eef96
     container_name: casalo-test-kidienst
     restart: unless-stopped
     environment:
@@ -69,7 +72,7 @@ services:
   # KI-Telefon: Asterisk an der Fritzbox + Sprachbot. Im Netzwerk des Servers (SIP und Sprache sind UDP).
   # Fritzbox-Zugang und Schlüssel stellt man in Casalo ein (Telefon → Einstellungen); der Container holt sie sich jede Minute.
   telefon:
-    image: ghcr.io/matthiasknauff/casalo-telefon:test-431b336
+    image: ghcr.io/matthiasknauff/casalo-telefon:test-10eef96
     container_name: casalo-test-telefon
     restart: unless-stopped
     network_mode: host
