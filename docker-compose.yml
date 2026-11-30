@@ -3,7 +3,7 @@
 # Die Datenbank und die Dienste sind nur für die App erreichbar (kein Port nach außen).
 services:
   app:
-    image: ghcr.io/matthiasknauff/casalo:test-158c035
+    image: ghcr.io/matthiasknauff/casalo:test-9620cb5
     container_name: casalo-test
     restart: unless-stopped
     depends_on:
@@ -18,6 +18,7 @@ services:
       DATEIDIENST_URL: http://dateidienst:8000
       DRUCKDIENST_URL: http://druckdienst:8000
       KIDIENST_URL: http://kidienst:8000
+      BANKDIENST_URL: http://bankdienst:8000
       DIENST_SCHLUESSEL: ${DB_PASSWORT:-casalo}
       # Notfallzugang (Kennwort vergessen): setzt die Deploy-Automatik über „Zugang setzen“ nur für einen Neustart
       NOTFALL_ANMELDENAME: ${NOTFALL_ANMELDENAME:-}
@@ -44,7 +45,7 @@ services:
 
   # Dateidienst: spricht mit dem Dateiserver (Ablage der Originale). Merkt sich nichts.
   dateidienst:
-    image: ghcr.io/matthiasknauff/casalo-dateidienst:test-158c035
+    image: ghcr.io/matthiasknauff/casalo-dateidienst:test-9620cb5
     container_name: casalo-test-dateidienst
     restart: unless-stopped
     environment:
@@ -53,7 +54,7 @@ services:
 
   # Druckdienst: macht aus der fertigen Seite das PDF (Abrechnungen, Einladungen, Mahnungen). Merkt sich nichts.
   druckdienst:
-    image: ghcr.io/matthiasknauff/casalo-druckdienst:test-158c035
+    image: ghcr.io/matthiasknauff/casalo-druckdienst:test-9620cb5
     container_name: casalo-test-druckdienst
     restart: unless-stopped
     environment:
@@ -62,8 +63,17 @@ services:
 
   # KI-Ausgang: die eine Stelle, die mit einer KI spricht (Anonymisierung, Protokoll, Kostendeckel).
   kidienst:
-    image: ghcr.io/matthiasknauff/casalo-kidienst:test-158c035
+    image: ghcr.io/matthiasknauff/casalo-kidienst:test-9620cb5
     container_name: casalo-test-kidienst
+    restart: unless-stopped
+    environment:
+      DIENST_SCHLUESSEL: ${DB_PASSWORT:-casalo}
+      TZ: Europe/Berlin
+
+  # Bankdienst: holt Umsätze per FinTS direkt von der Bank (PIN und Zugangsdaten kommen verschlüsselt aus Casalo). Merkt sich nichts.
+  bankdienst:
+    image: ghcr.io/matthiasknauff/casalo-bankdienst:test-9620cb5
+    container_name: casalo-test-bankdienst
     restart: unless-stopped
     environment:
       DIENST_SCHLUESSEL: ${DB_PASSWORT:-casalo}
@@ -72,7 +82,7 @@ services:
   # KI-Telefon: Asterisk an der Fritzbox + Sprachbot. Im Netzwerk des Servers (SIP und Sprache sind UDP).
   # Fritzbox-Zugang und Schlüssel stellt man in Casalo ein (Telefon → Einstellungen); der Container holt sie sich jede Minute.
   telefon:
-    image: ghcr.io/matthiasknauff/casalo-telefon:test-158c035
+    image: ghcr.io/matthiasknauff/casalo-telefon:test-9620cb5
     container_name: casalo-test-telefon
     restart: unless-stopped
     network_mode: host
