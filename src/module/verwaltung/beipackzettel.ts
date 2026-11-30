@@ -177,7 +177,7 @@ export const nachricht: ObjektModell = {
   titelMehrzahl: 'Postausgang',
   anzeigeFeld: 'betreff',
   sortierFeld: 'faellig',
-  rechte: { lesen: OHNE_GAST, schreiben: ['leitung', 'sachbearbeitung', 'hausmeister'], loeschen: ['leitung', 'sachbearbeitung'] },
+  rechte: { lesen: OHNE_GAST, schreiben: ['leitung', 'buchhaltung', 'sachbearbeitung', 'hausmeister'], loeschen: ['leitung', 'sachbearbeitung'] },
   felder: [
     { name: 'an', titel: 'An (E-Mail)', art: 'email', pflicht: true, inListe: true, breite: 220, gruppe: 'Nachricht' },
     { name: 'kontakt', titel: 'Kontakt', art: 'verweis', ziel: 'kontakt', spalte: true, breite: 200, gruppe: 'Nachricht' },
@@ -190,7 +190,7 @@ export const nachricht: ObjektModell = {
     { name: 'stand', titel: 'Stand', art: 'auswahl', optionen: NACHRICHT_STAENDE, inListe: true, breite: 130, kartenBreite: 2, gruppe: 'Versand' },
     { name: 'verschickt_am', titel: 'Verschickt am', art: 'text', spalte: true, breite: 150, gruppe: 'Versand' },
     { name: 'fehler', titel: 'Fehler beim Versand', art: 'text', spalte: true, breite: 220, gruppe: 'Versand' },
-    { name: 'projekt', titel: 'Projekt', art: 'verweis', ziel: 'projekt', spalte: true, breite: 180, gruppe: 'Herkunft' },
+    { name: 'projekt', titel: 'Gemeinschaft', art: 'verweis', ziel: 'projekt', spalte: true, breite: 180, gruppe: 'Herkunft' },
     { name: 'quelle', titel: 'Aus (Objekt|Kennung)', art: 'text', verborgen: true },
     { name: 'postfach', titel: 'Verschickt über', art: 'verweis', ziel: 'postfach', spalte: true, breite: 180, gruppe: 'Versand' },   // leer: über das Büro
   ],

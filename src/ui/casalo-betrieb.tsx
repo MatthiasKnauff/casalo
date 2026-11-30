@@ -13,7 +13,7 @@ import { projektId } from './projekt';
 import { Auswahlliste } from './baukasten/auswahlliste';
 import { Dialog } from './baukasten/dialog';
 import { Formular } from './baukasten/formular';
-import { hole } from './casalo';
+import { briefText, hole, versenden } from './casalo';
 import { Rahmen } from './baukasten/rahmen';
 import { betriebskosten, mietkonto, monatsmiete } from '../module/miete/rechnen';
 import { euro, geldC } from '../module/buchhaltung/rechnen';
@@ -40,6 +40,13 @@ export function VersammlungZusatz(p: { v: Zeile }) {
       ['Beschluss über die Vorschüsse aus dem Wirtschaftsplan (§ 28 Abs. 1 WEG)', 'einfach'], ['Entlastung des Verwaltungsbeirats', 'einfach'], ['Verschiedenes (ohne Beschluss)', 'keine']] as const;
     ausfuehrenMehrere(vorlage.map(([titel, mehrheit], i): Vorlage => ({ objekt: 'top', art: 'anlegen', objektId: neueKennung(), werte: { projekt: projektId()!, versammlung: p.v.id, nr: tops().length + i + 1, titel, mehrheit } })), 'Übliche Tagesordnung');
   };
+  /** Einladung an alle, die am Tag Eigentümer:in sind – je Person einmal, mit der Einladung als PDF (oder per Post). */
+  const einladen = () => {
+    const tag = heute(), personen = [...new Set(hole('eigentum').filter((x) => String(x.werte.von ?? '') <= tag && (!x.werte.bis || String(x.werte.bis) >= tag)).map((x) => String(x.werte.kontakt)))];
+    const text = `hiermit laden wir Sie zur ${String(p.v.werte.titel ?? 'Eigentümerversammlung')} am ${datumText(p.v.werte.datum)}${p.v.werte.uhrzeit ? ` um ${String(p.v.werte.uhrzeit)} Uhr` : ''} ein (${String(p.v.werte.ort ?? '')}). Die Einladung mit Tagesordnung und Beschlussvorschlägen finden Sie im Anhang.${p.v.werte.online && p.v.werte.link ? ` Online teilnehmen: ${String(p.v.werte.link)}` : ''}`;
+    versenden(personen.map((k) => ({ kontakt: k, ausdruck: 'versammlung.einladung', eintrag: p.v.id, betreff: `Einladung: ${String(p.v.werte.titel ?? '')} am ${datumText(p.v.werte.datum)}`, text: briefText(k, text) })), 'Einladung senden');
+    ausfuehren({ objekt: 'versammlung', art: 'aendern', objektId: p.v.id, werte: { einladung_am: tag, stand: 'eingeladen' } }, 'Einladung versandt');
+  };
   const setzen = (t: Zeile, werte: Record<string, unknown>) => ausfuehren({ objekt: 'top', art: 'aendern', objektId: t.id, werte: werte as never }, 'TOP ändern');
   const ergebnisVon = (t: Zeile) => angenommen(String(t.werte.mehrheit || 'einfach') as Mehrheit, { ja: Number(t.werte.ja ?? 0), nein: Number(t.werte.nein ?? 0), enthaltung: Number(t.werte.enthaltung ?? 0),
     jaMea: Number(t.werte.ja_mea ?? 0), gesamtMea: gesamtMea(), alle: rechte().reduce((s, r) => s + r.gewicht, 0) });
@@ -63,6 +70,7 @@ export function VersammlungZusatz(p: { v: Zeile }) {
       <fieldset><legend>Frist und Stimmrecht</legend>
         <p class="still-text">{frist() === null ? 'Einladung noch nicht versandt – die Frist beträgt mindestens drei Wochen (§ 24 Abs. 4 WEG).' : frist() ? `Frist gewahrt (Einladung vom ${datumText(p.v.werte.einladung_am)}).` : `Achtung: Zwischen Einladung (${datumText(p.v.werte.einladung_am)}) und Versammlung liegen keine drei Wochen.`}</p>
         <p class="still-text">Stimmprinzip: {prinzip() === 'kopf' ? 'Kopfprinzip' : prinzip() === 'mea' ? 'nach Miteigentumsanteilen' : 'je Einheit'} · {rechte().length} Stimmrechte · {gesamtMea()} MEA insgesamt</p>
+        <Show when={darf('nachricht', 'schreiben') && tops().length}><div class="reihe"><button class="knopf" onClick={einladen}>{p.v.werte.einladung_am ? 'Einladung erneut senden' : 'Einladung senden'}</button></div></Show>
       </fieldset>
       <fieldset><legend>Tagesordnung<span class="anzahl">{tops().length}</span></legend>
         <For each={tops()} fallback={<p class="still-text">Noch keine Tagesordnungspunkte.</p>}>{(t) => {
@@ -333,5 +341,33 @@ export function BankkontoZusatz(p: { k: Zeile }) {
         </Dialog>}
       </Show>
     </Show>
+  );
+}
+
+/** Karte einer Mahnung: per E-Mail (oder Post) an die Schuldner:in. */
+export function MahnungZusatz(p: { m: Zeile }) {
+  const kontakt = () => String(sicht.eigentum?.[String(p.m.werte.eigentum ?? '')]?.werte.kontakt ?? '');
+  return (
+    <Show when={darf('nachricht', 'schreiben') && kontakt() && p.m.werte.stand === 'offen'}>
+      <fieldset><legend>Versand</legend><div class="reihe"><button class="knopf" onClick={() => versenden([{ kontakt: kontakt(), ausdruck: 'hausgeld.mahnung', eintrag: p.m.id,
+        betreff: `${['', 'Zahlungserinnerung', 'Mahnung', 'Letzte Mahnung'][Number(p.m.werte.stufe)]} – Hausgeld ${String(gemeinschaft().name ?? '')}`,
+        text: briefText(kontakt(), `auf Ihrem Hausgeldkonto sind Beträge offen – die Aufstellung finden Sie im Anhang. Bitte überweisen Sie bis ${datumText(p.m.werte.frist)}.`) }], 'Mahnung senden')}>Per E-Mail senden</button></div></fieldset>
+    </Show>
+  );
+}
+
+/** Karte einer Betriebskostenabrechnung: an die Mieter:in senden und den Versand vermerken (Frist § 556 BGB). */
+export function NkZusatz(p: { n: Zeile }) {
+  const mieter = () => String(sicht.mietvertrag?.[String(p.n.werte.mietvertrag ?? '')]?.werte.mieter ?? '');
+  const senden = () => {
+    versenden([{ kontakt: mieter(), ausdruck: 'miete.nk', eintrag: p.n.id, betreff: `Betriebskostenabrechnung ${String(p.n.werte.jahr)}`,
+      text: briefText(mieter(), `anbei erhalten Sie die Betriebskostenabrechnung für ${String(p.n.werte.jahr)}.`) }], 'Betriebskostenabrechnung senden');
+    ausfuehren({ objekt: 'nkabrechnung', art: 'aendern', objektId: p.n.id, werte: { versandt: heute() } }, 'Versand vermerken');
+  };
+  return (
+    <fieldset><legend>Versand</legend>
+      <p classList={{ rot: !p.n.werte.versandt && String(p.n.werte.frist ?? '9999') < heute() }}>{p.n.werte.versandt ? `Versandt am ${datumText(p.n.werte.versandt)}.` : `Muss bis ${datumText(p.n.werte.frist)} zugehen – danach keine Nachforderung mehr (§ 556 Abs. 3 BGB).`}</p>
+      <Show when={darf('nachricht', 'schreiben') && mieter()}><div class="reihe"><button class="knopf" onClick={senden}>An die Mieter:in senden</button></div></Show>
+    </fieldset>
   );
 }
