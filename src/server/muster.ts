@@ -1,0 +1,119 @@
+// Muster-WEG für den Einrichtungsassistenten: eine kleine Gemeinschaft mit allem, was bis zur Jahresabrechnung dazugehört –
+// Einheiten, Eigentümer:innen (mit einem Verkauf im Jahr), Konten, Kontenrahmen, Wirtschaftspläne, Sollstellung, Buchungen
+// des Vorjahres, Heizkosten laut Messdienst und ein paar offene Bankumsätze. Alles jederzeit löschbar.
+import { randomUUID } from 'node:crypto';
+import { KONTENRAHMEN } from '../module/buchhaltung/kontenrahmen';
+import { einheitenR } from '../module/buchhaltung/rechnen';
+import { sollstellung, wirtschaftsplan, type KostenartR } from '../module/hausgeld/rechnen';
+import { umsatzRef } from '../module/bank/einlesen';
+import type { Schluessel } from '../module/buchhaltung/rechnen';
+
+type Anlegen = (objekt: string, werte: Record<string, unknown>, id?: string) => Promise<unknown>;
+
+/** Die erste echte Gemeinschaft aus dem Assistenten: Gemeinschaft, Kontenrahmen und – mit IBAN – das Hausgeldkonto. */
+export async function ersteGemeinschaft(anlegen: Anlegen, g: { name: string; strasse: string; plz: string; ort: string; iban: string }, verantwortlich: string): Promise<string> {
+  const projekt = randomUUID();
+  await anlegen('projekt', { name: g.name, art: 'weg', status: 'aktiv', strasse: g.strasse, plz: g.plz, ort: g.ort, verantwortlich, hausgeld_tag: 3, heizkosten: 'messdienst', stimmprinzip: 'kopf' }, projekt);
+  for (const k of KONTENRAHMEN) await anlegen('kostenart', { projekt, ...k });
+  if (g.iban) await anlegen('bankkonto', { projekt, name: 'Hausgeldkonto', art: 'hausgeld', iban: g.iban.replace(/\s/g, '').toUpperCase(), zugang: 'datei' });
+  return projekt;
+}
+
+export async function musterWeg(anlegen: Anlegen, verantwortlich: string, jetzt = new Date()): Promise<string> {
+  const jahr = jetzt.getFullYear() - 1, j = String(jahr);
+  const projekt = randomUUID();
+  await anlegen('projekt', { name: 'Muster-WEG Lindenallee 7', nummer: 'M-001', art: 'weg', status: 'aktiv', strasse: 'Lindenallee 7', plz: '45127', ort: 'Essen', verantwortlich, baujahr: 1972,
+    verwalter_seit: `${jahr - 3}-01-01`, bestellt_bis: `${jahr + 2}-12-31`, hausgeld_tag: 3, glaeubiger_id: 'DE98ZZZ09999999999', heizkosten: 'messdienst', mahngebuehr: 5, stimmprinzip: 'kopf',
+    notiz: 'Eine Gemeinschaft zum Ausprobieren. Sie lässt sich jederzeit löschen.' }, projekt);
+
+  // Einheiten (MEA zusammen 1000)
+  const E = [
+    { nr: 'W01', lage: 'EG links', mea: 180, flaeche: 72 }, { nr: 'W02', lage: 'EG rechts', mea: 160, flaeche: 64 },
+    { nr: 'W03', lage: '1. OG links', mea: 180, flaeche: 72 }, { nr: 'W04', lage: '1. OG rechts', mea: 160, flaeche: 64 },
+    { nr: 'W05', lage: 'DG', mea: 280, flaeche: 110 }, { nr: 'SP1', lage: 'Stellplatz Hof', mea: 40, flaeche: 0, art: 'stellplatz' },
+  ];
+  const einheiten: { id: string; werte: Record<string, unknown> }[] = [];
+  for (const e of E) { const id = randomUUID(); const werte = { projekt, art: 'wohnung', ...e, personen: e.flaeche > 100 ? 3 : e.flaeche ? 2 : 0 }; await anlegen('einheit', werte, id); einheiten.push({ id, werte }); }
+  const nr = (n: string) => einheiten.find((e) => e.werte.nr === n)!.id;
+
+  // Eigentümer:innen – W04 wechselt zum 1.7. des Vorjahres die Hand
+  const P = [
+    { name: 'Anna Muster', strasse: 'Lindenallee 7', iban: 'DE02120300000000202051', e: ['W01'], last: true },
+    { name: 'Ben Beispiel', strasse: 'Lindenallee 7', iban: 'DE02500105170137075030', e: ['W02'] },
+    { name: 'Clara Probe', strasse: 'Am Hang 3', iban: 'DE89370400440532013000', e: ['W03', 'SP1'], last: true },
+    { name: 'Dieter Alt', strasse: 'Lindenallee 7', iban: 'DE02700100800030876808', e: ['W04'], bis: `${j}-06-30` },
+    { name: 'Emine Neu', strasse: 'Lindenallee 7', iban: 'DE02100100100006820101', e: ['W04'], von: `${j}-07-01`, last: true },
+    { name: 'Frank Gross', strasse: 'Parkweg 12', iban: 'DE02300209000106531065', e: ['W05'] },
+  ];
+  const eigentum: { id: string; werte: Record<string, unknown> }[] = [];
+  for (const p of P) {
+    const kid = randomUUID();
+    await anlegen('kontakt', { name: p.name, art: 'eigentuemer', strasse: p.strasse, plz: '45127', ort: 'Essen', email: `${p.name.split(' ')[0]!.toLowerCase()}@example.org` }, kid);
+    for (const n of p.e) {
+      const id = randomUUID();
+      const werte = { projekt, einheit: nr(n), kontakt: kid, von: p.von ?? `${jahr - 5}-01-01`, ...(p.bis ? { bis: p.bis } : {}), zahlart: p.last ? 'lastschrift' : 'ueberweisung', iban: p.iban,
+        ...(p.last ? { mandat_ref: `M-${n}`, mandat_datum: p.von ?? `${jahr - 5}-01-01` } : {}) };
+      await anlegen('eigentum', werte, id); eigentum.push({ id, werte });
+    }
+  }
+  await anlegen('kontakt', { name: 'Hausmeisterdienst Rhein-Ruhr GmbH', art: 'firma', gewerk: 'Hausmeister', telefon: '0201 123456', ort: 'Essen' });
+  await anlegen('kontakt', { name: 'Stadtwerke Essen', art: 'versorger', gewerk: 'Wasser, Strom', ort: 'Essen' });
+
+  // Konten und Kontenrahmen
+  const hk = randomUUID(), rk = randomUUID();
+  await anlegen('bankkonto', { projekt, name: 'Hausgeldkonto', art: 'hausgeld', iban: 'DE83360501050001234567', bank: 'Sparkasse Essen', anfangssaldo: 8200, anfangsdatum: `${jahr - 1}-12-31`, zugang: 'datei' }, hk);
+  await anlegen('bankkonto', { projekt, name: 'Rücklagenkonto', art: 'ruecklage', iban: 'DE02360501050007654321', bank: 'Sparkasse Essen', anfangssaldo: 42000, anfangsdatum: `${jahr - 1}-12-31`, zugang: 'datei' }, rk);
+  const ka: Record<string, string> = {};
+  const kostenarten: KostenartR[] = [];
+  for (const k of KONTENRAHMEN) { const id = randomUUID(); ka[String(k.nr)] = id; await anlegen('kostenart', { projekt, ...k }, id); kostenarten.push({ id, name: k.name, schluessel: String(k.schluessel) as Schluessel, gruppe: String(k.gruppe) }); }
+
+  // Wirtschaftspläne Vorjahr und laufendes Jahr
+  const ansaetze: Record<string, number> = { '4010': 2600, '4020': 1900, '4030': 9800, '4050': 1400, '4060': 2200, '4070': 900, '4080': 600, '4090': 180, '4100': 2100, '4110': 3000, '4140': 300, '4200': 2500, '4300': 2160, '4310': 180 };
+  let plan = wirtschaftsplan(einheitenR(einheiten), kostenarten, {}, 0);
+  for (const [jj, faktor, stand] of [[jahr, 1, 'beschlossen'], [jahr + 1, 1.04, 'beschlossen']] as const) {
+    const wp = randomUUID();
+    await anlegen('wirtschaftsplan', { projekt, jahr: String(jj), stand, beschlossen_am: `${jj - 1}-11-20`, ab_monat: 1, ruecklage: 6000 }, wp);
+    const cent: Record<string, number> = {};
+    for (const [k, b] of Object.entries(ansaetze)) { const betrag = Math.round(b * faktor); cent[ka[k]!] = betrag * 100; await anlegen('wp_ansatz', { projekt, wirtschaftsplan: wp, kostenart: ka[k], betrag }); }
+    if (jj === jahr) plan = wirtschaftsplan(einheitenR(einheiten), kostenarten, cent, 600000);
+  }
+  // Sollstellung Vorjahr (Monatsvorschüsse je Einheit, Schuldner:in je Fälligkeit)
+  const soll = sollstellung(jahr, plan, eigentum, new Set(), 3, 1).neu;
+  for (const f of soll) await anlegen('forderung', { projekt, ...f });
+
+  // Buchungen des Vorjahres: Hausgeld (W02 zahlt zwei Monate nicht), Kosten, Zuführung zur Rücklage
+  const buchen = (w: Record<string, unknown>) => anlegen('buchung', { projekt, bankkonto: hk, festgeschrieben: false, ...w });
+  for (const f of soll) {
+    if (f.einheit === nr('W02') && (f.zeitraum.startsWith('11') || f.zeitraum.startsWith('12'))) continue;
+    await buchen({ datum: f.faellig, art: 'hausgeld', betrag: f.betrag, einheit: f.einheit, text: `Hausgeld ${f.zeitraum} ${String(einheiten.find((e) => e.id === f.einheit)!.werte.nr)}` });
+  }
+  const kosten: [string, number, string][] = [
+    ['4010', 2480.4, 'Stadtwerke Wasser'], ['4020', 1822.1, 'Stadtwerke Abwasser'], ['4030', 9640.0, 'Fernwärme Abschläge'], ['4050', 1388.0, 'Entsorgungsbetriebe'],
+    ['4060', 2236.0, 'Reinigung Treppenhaus'], ['4070', 860.0, 'Gartenpflege'], ['4080', 588.3, 'Allgemeinstrom'], ['4090', 176.4, 'Schornsteinfeger'],
+    ['4100', 2087.5, 'Gebäudeversicherung'], ['4110', 3000.0, 'Hausmeisterdienst Rhein-Ruhr'], ['4140', 294.0, 'Wartung Rauchwarnmelder'],
+    ['4200', 1340.0, 'Reparatur Haustür'], ['4300', 2160.0, 'Verwaltervergütung'], ['4310', 168.0, 'Kontoführung'],
+  ];
+  let m = 1;
+  for (const [k, b, text] of kosten) { await buchen({ datum: `${j}-${String(m).padStart(2, '0')}-15`, art: 'kosten', betrag: -b, kostenart: ka[k], text, ...(k === '4200' ? { arbeitskosten: 820 } : {}) }); m = (m % 12) + 1; }
+  await buchen({ datum: `${j}-12-20`, art: 'umbuchung', betrag: -6000, gegenkonto: rk, text: 'Zuführung Erhaltungsrücklage' });
+  await anlegen('buchung', { projekt, bankkonto: rk, datum: `${j}-12-30`, art: 'kosten', betrag: 31.5, kostenart: ka['8000'], text: 'Zinsgutschrift' });
+  await anlegen('buchung', { projekt, bankkonto: rk, datum: `${j}-09-10`, art: 'kosten', betrag: -4200, kostenart: ka['4200'], text: 'Dachrinnen erneuert (Entnahme aus der Rücklage)', arbeitskosten: 2400 });
+
+  // Heizkosten laut Messdienst (Vorjahr): verteilt dieselbe Summe wie gebucht
+  const heiz: Record<string, number> = { W01: 1640, W02: 1310, W03: 1702, W04: 1388, W05: 3600, SP1: 0 };
+  for (const [n, b] of Object.entries(heiz)) if (b) await anlegen('verbrauch', { projekt, jahr: j, kostenart: ka['4030'], einheit: nr(n), betrag: b });
+  // Wasserzähler (m³) für die Verteilung nach Verbrauch
+  const wasser: Record<string, number> = { W01: 62, W02: 48, W03: 70, W04: 55, W05: 118 };
+  for (const [n, w] of Object.entries(wasser)) { await anlegen('verbrauch', { projekt, jahr: j, kostenart: ka['4010'], einheit: nr(n), wert: w }); await anlegen('verbrauch', { projekt, jahr: j, kostenart: ka['4020'], einheit: nr(n), wert: w }); }
+
+  // Ein paar offene Bankumsätze im laufenden Jahr – zum Ausprobieren von „Sichere Vorschläge buchen“
+  const jetztJ = String(jahr + 1);
+  const umsaetze = [
+    { datum: `${jetztJ}-01-03`, betrag: Math.round(plan.einheiten[nr('W03')]!.monat * 1.04) / 100, name: 'Clara Probe', iban: 'DE89370400440532013000', zweck: 'Hausgeld W03 Januar' },
+    { datum: `${jetztJ}-01-04`, betrag: Math.round(plan.einheiten[nr('W05')]!.monat * 1.04) / 100, name: 'Frank Gross', iban: 'DE02300209000106531065', zweck: 'Wohngeld Whg 5' },
+    { datum: `${jetztJ}-01-15`, betrag: -215.4, name: 'Stadtwerke Essen', iban: '', zweck: 'Abschlag Wasser Januar' },
+    { datum: `${jetztJ}-01-20`, betrag: -250, name: 'Hausmeisterdienst Rhein-Ruhr GmbH', iban: '', zweck: 'Rechnung 2026-117 Hausmeister' },
+  ];
+  for (const u of umsaetze) await anlegen('umsatz', { projekt, bankkonto: hk, stand: 'neu', ...u, ref: umsatzRef({ ...u, eigeneIban: '' }, 'muster') });
+  return projekt;
+}

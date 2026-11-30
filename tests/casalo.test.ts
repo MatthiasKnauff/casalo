@@ -1,0 +1,224 @@
+// Tests der Hausverwaltung: Rechenkern (Verteilen, Wirtschaftsplan, Sollstellung, Hausgeldkonto, Heizkosten, Jahresabrechnung,
+// Vermögensbericht, § 35a), Bank (CAMT, MT940, CSV, Vorschläge), SEPA, die Muster-WEG von Anfang bis zur Abrechnung und
+// GoBD auf dem Server (fortlaufende Nummer, Festschreiben, Storno).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { register } from '../src/module';
+import { verteile, betragAusText, gewichte, eigentuemerAm, cent } from '../src/module/buchhaltung/rechnen';
+import { wirtschaftsplan, sollstellung, kontoEinheit, naechsteStufe, verzugszins, type KostenartR } from '../src/module/hausgeld/rechnen';
+import { heizkosten, jahresabrechnung, vermoegensbericht, steuer35a, planAus, ansaetzeAusJahr } from '../src/module/abrechnung/rechnen';
+import { camtLesen, mt940Lesen, csvUmsaetze, umsaetzeLesen, vorschlagEingang, vorschlagAusgang } from '../src/module/bank/einlesen';
+import { lastschriftDatei, pruefen } from '../src/module/hausgeld/sepa';
+import { KONTENRAHMEN } from '../src/module/buchhaltung/kontenrahmen';
+import { musterWeg } from '../src/server/muster';
+import { SYSTEM, schemaAnlegen, verbinden, type Db } from '../src/server/db';
+import { befehlAusfuehren } from '../src/server/protokoll';
+import { grundausstattung } from '../src/server/grundausstattung';
+import { casaloRegelnAnmelden } from '../src/server/casalo';
+import { pruefeWerte } from '../src/kern/modell';
+
+const BASIS = process.env.TEST_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5433/postgres';
+casaloRegelnAnmelden();
+
+test('Verteilen: nach den größten Resten – kein Cent geht verloren, negativ und leer gehen auch', () => {
+  const v = verteile(10000, { a: 1, b: 1, c: 1 });
+  assert.deepEqual(Object.values(v).reduce((s, x) => s + x, 0), 10000);
+  assert.deepEqual(v, { a: 3334, b: 3333, c: 3333 });
+  assert.deepEqual(verteile(-101, { a: 1, b: 1 }), { a: -51, b: -50 });
+  assert.deepEqual(verteile(500, { a: 0, b: 0 }), { a: 0, b: 0 });
+  for (let n = 0; n < 200; n++) {
+    const g = Object.fromEntries(Array.from({ length: 7 }, (_, i) => [String(i), Math.random() * 300]));
+    const t = Math.round(Math.random() * 1e7);
+    assert.equal(Object.values(verteile(t, g)).reduce((s, x) => s + x, 0), t);
+  }
+  assert.equal(betragAusText('1.234,56 €'), 1234.56);
+  assert.equal(betragAusText('-12,5'), -12.5);
+  assert.equal(betragAusText('1234.5'), 1234.5);
+  assert.equal(betragAusText('x'), null);
+});
+
+const E = [{ id: 'a', mea: 300, flaeche: 60 }, { id: 'b', mea: 700, flaeche: 140 }];
+const KA: KostenartR[] = [{ id: 'k1', name: 'Versicherung', schluessel: 'mea' }, { id: 'k2', name: 'Wasser', schluessel: 'verbrauch' }, { id: 'k3', name: 'Zinsen', schluessel: 'mea', gruppe: 'einnahme' }];
+
+test('Wirtschaftsplan: Schlüssel, Ersatzschlüssel ohne Vorjahr, Einnahmen mindern, Monat aufgerundet, Sollstellung je Eigentümer:in', () => {
+  const p = wirtschaftsplan(E, KA, { k1: 100000, k2: 50000, k3: 1000 }, 120000);
+  assert.equal(p.einheiten.a!.anteile.k1, 30000);
+  assert.equal(p.einheiten.a!.anteile.k2, 15000, 'ohne Vorjahreswerte nach Fläche');
+  assert.equal(p.einheiten.a!.anteile.k3, -300, 'Einnahmen mindern');
+  assert.equal(p.einheiten.a!.anteile.ruecklage, 36000);
+  assert.equal(p.einheiten.a!.jahr, 30000 + 15000 - 300 + 36000);
+  assert.equal(p.einheiten.a!.monat, Math.ceil(p.einheiten.a!.jahr / 12));
+  assert.match(p.hinweise.join(), /Wasser: keine Vorjahreswerte/);
+  const mitVj = wirtschaftsplan(E, KA, { k2: 50000 }, 0, { k2: { a: 1, b: 1 } });
+  assert.equal(mitVj.einheiten.a!.anteile.k2, 25000);
+  // Sollstellung: Eigentümerwechsel zum 1.7. – Juni an die Alte, Juli an den Neuen; nichts doppelt
+  const eig = [{ id: 'e1', werte: { einheit: 'a', von: '2000-01-01', bis: '2026-06-30' } }, { id: 'e2', werte: { einheit: 'a', von: '2026-07-01' } }, { id: 'e3', werte: { einheit: 'b', von: '2000-01-01' } }];
+  const s = sollstellung(2026, p, eig, new Set(), 3, 1);
+  assert.equal(s.neu.length, 24);
+  assert.equal(s.neu.find((f) => f.einheit === 'a' && f.zeitraum === '06/2026')!.eigentum, 'e1');
+  assert.equal(s.neu.find((f) => f.einheit === 'a' && f.zeitraum === '07/2026')!.eigentum, 'e2');
+  assert.equal(sollstellung(2026, p, eig, new Set(s.neu.map((f) => f.kennung))).neu.length, 0);
+  assert.equal(sollstellung(2026, p, eig.slice(2), new Set()).ohneEigentuemer[0], 'a');
+});
+
+test('Hausgeldkonto: älteste Posten zuerst getilgt, Gutschrift zählt wie Zahlung, Mahnstufen, Verzugszins', () => {
+  const f = (id: string, faellig: string, betrag: number) => ({ id, werte: { faellig, betrag, zeitraum: id } });
+  const k = kontoEinheit([f('jan', '2026-01-03', 200), f('feb', '2026-02-03', 200), f('mar', '2026-03-03', 200), f('gut', '2026-03-10', -50)],
+    [{ werte: { datum: '2026-01-05', betrag: 300 } }]);
+  assert.equal(k.saldo, 60000 - 5000 - 30000, 'Soll 600 − Gutschrift 50 − gezahlt 300');
+  assert.deepEqual(k.offenePosten.map((p) => [p.id, p.offen]), [['feb', 5000], ['mar', 20000]]);
+  assert.equal(kontoEinheit([f('jan', '2026-01-03', 200)], [], '2025-12-31').saldo, 0, 'vor der Fälligkeit nichts offen');
+  assert.equal(naechsteStufe(undefined, '2026-05-01'), 1);
+  assert.equal(naechsteStufe({ stufe: 1, frist: '2026-04-30' }, '2026-05-01'), 2);
+  assert.equal(naechsteStufe({ stufe: 1, frist: '2026-05-10' }, '2026-05-01'), null, 'Frist läuft noch');
+  assert.equal(naechsteStufe({ stufe: 3, frist: '2026-01-01' }, '2026-05-01'), null);
+  assert.equal(verzugszins(100000, '2026-01-01', '2027-01-01', 1.27), 6270);
+});
+
+test('Heizkosten: HeizkostenV 30–50 % Grundkosten, ohne Verbrauch nach Fläche, Messdienst mit Abweichung', () => {
+  const h = heizkosten(100000, 'selbst', E, 30, {}, { a: 10, b: 30 });
+  assert.equal(h.anteile.a! + h.anteile.b!, 100000);
+  assert.equal(h.anteile.a, 9000 + 17500);
+  assert.match(heizkosten(1000, 'selbst', E, 70, {}, { a: 1 }).hinweise.join(), /30–50 %/);
+  assert.match(heizkosten(1000, 'selbst', E, 30, {}, {}).hinweise.join(), /nach Wohnfläche/);
+  const m = heizkosten(100000, 'messdienst', E, 30, { a: 40000, b: 59000 }, {});
+  assert.deepEqual(m.anteile, { a: 40000, b: 59000 });
+  assert.match(m.hinweise.join(), /Messdienst verteilt/);
+  assert.deepEqual(gewichte('einheiten', E), { a: 1, b: 1 });
+});
+
+const CAMT = `<?xml version="1.0" encoding="UTF-8"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt><Acct><Id><IBAN>DE83360501050001234567</IBAN></Id></Acct>
+<Ntry><Amt Ccy="EUR">312.50</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2027-01-04</Dt></BookgDt><NtryDtls><TxDtls><RltdPties><Dbtr><Nm>Clara Probe</Nm></Dbtr><DbtrAcct><Id><IBAN>DE89 3704 0044 0532 0130 00</IBAN></Id></DbtrAcct></RltdPties><RmtInf><Ustrd>Hausgeld W03 Januar</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>
+<Ntry><Amt Ccy="EUR">215.40</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2027-01-15</Dt></BookgDt><NtryDtls><TxDtls><RltdPties><Cdtr><Nm>Stadtwerke Essen</Nm></Cdtr></RltdPties><RmtInf><Ustrd>Abschlag Wasser</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>
+<Ntry><Amt Ccy="EUR">99.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>PDNG</Sts><BookgDt><Dt>2027-01-16</Dt></BookgDt></Ntry></Stmt></BkToCstmrStmt></Document>`;
+
+test('Bank: CAMT.053, MT940 und CSV einlesen – vorgemerkte bleiben draußen, gleicher Umsatz gleiche Kennung', () => {
+  const c = camtLesen(CAMT);
+  assert.equal(c.length, 2);
+  assert.deepEqual([c[0]!.betrag, c[0]!.name, c[0]!.iban, c[0]!.eigeneIban], [312.5, 'Clara Probe', 'DE89370400440532013000', 'DE83360501050001234567']);
+  assert.equal(c[1]!.betrag, -215.4);
+  assert.equal(camtLesen(CAMT)[0]!.ref, c[0]!.ref);
+  assert.equal(umsaetzeLesen(CAMT).length, 2);
+  const mt = mt940Lesen(':20:STARTUMS\n:25:DE83360501050001234567\n:28C:1/1\n:60F:C270101EUR1000,00\n:61:2701040104CR312,50NTRFNONREF\n:86:166?00GUTSCHRIFT?20Hausgeld W03?21Januar?32Clara Probe?31DE89370400440532013000\n:61:2701150115DR215,40NTRFNONREF\n:86:105?00LASTSCHRIFT?20Abschlag Wasser?32Stadtwerke Essen\n:62F:C270131EUR1097,10\n-');
+  assert.deepEqual(mt.map((u) => [u.datum, u.betrag, u.name]), [['2027-01-04', 312.5, 'Clara Probe'], ['2027-01-15', -215.4, 'Stadtwerke Essen']]);
+  assert.equal(mt[0]!.zweck, 'Hausgeld W03Januar'.replace('W03Januar', 'W03Januar'));
+  const csv = csvUmsaetze('Umsätze Girokonto;;\nKontonummer;123;\n\nBuchungstag;Valutadatum;Beguenstigter/Zahlungspflichtiger;Kontonummer/IBAN;Verwendungszweck;Betrag\n04.01.27;04.01.27;Clara Probe;DE89370400440532013000;Hausgeld W03;312,50\n15.01.2027;15.01.2027;Stadtwerke Essen;;Abschlag Wasser;-215,40\n');
+  assert.deepEqual(csv.map((u) => [u.datum, u.betrag]), [['2027-01-04', 312.5], ['2027-01-15', -215.4]]);
+  assert.throws(() => csvUmsaetze('a;b\n1;2'), /Datum und Betrag/);
+});
+
+test('Bank: Vorschläge – IBAN + Betrag sicher, Wohnungsnummer im Zweck, Ausgang nach Stichwort oder wie früher', () => {
+  const [ein, aus] = camtLesen(CAMT);
+  const kand = [{ einheit: 'w3', nr: 'W03', namen: ['Clara Probe'], ibans: ['DE89370400440532013000'], monat: 312.5 }, { einheit: 'w5', nr: 'W05', namen: ['Frank Gross'], ibans: [], monat: 500 }];
+  const v = vorschlagEingang(ein!, kand)!;
+  assert.deepEqual([v.einheit, v.sicherheit], ['w3', 'sicher']);
+  assert.ok(v.gruende.includes('IBAN der Eigentümer:in') && v.gruende.includes('Betrag = Hausgeld'));
+  const nurNr = vorschlagEingang({ ...ein!, iban: '', name: 'Unbekannt', zweck: 'Wohngeld Whg 5', betrag: 10 }, kand)!;
+  assert.equal(nurNr.einheit, 'w5');
+  const ka = [{ id: 'wasser', name: 'Wasserversorgung', stichworte: 'stadtwerke wasser, wasser' }, { id: 'strom', name: 'Allgemeinstrom', stichworte: 'strom' }];
+  assert.equal(vorschlagAusgang(aus!, ka, {})!.kostenart, 'wasser');
+  assert.deepEqual([vorschlagAusgang(aus!, ka, { 'stadtwerke essen': 'strom' })!.kostenart, vorschlagAusgang(aus!, ka, { 'stadtwerke essen': 'strom' })!.sicherheit], ['strom', 'sicher']);
+});
+
+test('SEPA-Lastschrift: Prüfung und pain.008 mit Summe', () => {
+  const g = { name: 'WEG Lindenallee 7', iban: 'DE83360501050001234567', glaeubigerId: 'DE98ZZZ09999999999' };
+  const e = [{ endToEnd: 'W01-2027-01-03', betrag: 312.5, mandat: 'M-W01', mandatDatum: '2020-01-01', name: 'Anna Müller', iban: 'DE02120300000000202051', zweck: 'Hausgeld 01/2027' }];
+  assert.deepEqual(pruefen(g, e), []);
+  assert.ok(pruefen({ ...g, glaeubigerId: 'x' }, e).some((f) => /Gläubiger/.test(f)));
+  const x = lastschriftDatei(g, e, '2027-01-05', 'Hausgeld Januar');
+  assert.match(x, /<CtrlSum>312.50<\/CtrlSum>/);
+  assert.match(x, /Anna Mueller/);
+});
+
+/** Muster-WEG im Speicher anlegen – so, wie der Einrichtungsassistent es tut (Werte geprüft wie auf dem Server). */
+async function musterImSpeicher(jetzt: Date) {
+  const daten = new Map<string, { id: string; werte: Record<string, unknown> }[]>();
+  const anlegen = async (objekt: string, roh: Record<string, unknown>, id: string = randomUUID()) => {
+    const werte = pruefeWerte(register.modell(objekt)!, roh, true) as Record<string, unknown>;
+    daten.set(objekt, [...(daten.get(objekt) ?? []), { id, werte }]);
+  };
+  const projekt = await musterWeg(anlegen, randomUUID(), jetzt);
+  return { projekt, hole: (o: string) => (daten.get(o) ?? []).filter((z) => o === 'kontakt' || (o === 'projekt' ? z.id === projekt : z.werte.projekt === projekt)) };
+}
+
+test('Muster-WEG: Wirtschaftsplan → Sollstellung → Zahlungen → Jahresabrechnung, Vermögensbericht und § 35a gehen auf', async () => {
+  const { hole } = await musterImSpeicher(new Date('2027-03-01'));
+  assert.equal(hole('kostenart').length, KONTENRAHMEN.length);
+  const plan = planAus(2026, hole);
+  assert.equal(plan.plan?.werte.stand, 'beschlossen');
+  const vorschuss = Object.values(plan.ergebnis.einheiten).reduce((s, d) => s + d.monat * 12, 0);
+  assert.equal(hole('forderung').reduce((s, f) => s + cent(f.werte.betrag), 0), vorschuss, 'Sollstellung = Einzelpläne');
+  // Eigentümerwechsel W04 zum 1.7.: Juni an Dieter Alt, Juli an Emine Neu
+  const w04 = hole('einheit').find((e) => e.werte.nr === 'W04')!.id;
+  const juni = hole('forderung').find((f) => f.werte.einheit === w04 && f.werte.zeitraum === '06/2026')!;
+  const juli = hole('forderung').find((f) => f.werte.einheit === w04 && f.werte.zeitraum === '07/2026')!;
+  assert.notEqual(juni.werte.eigentum, juli.werte.eigentum);
+  assert.equal(eigentuemerAm(hole('eigentum'), w04, '2026-12-31').length, 1);
+
+  const a = jahresabrechnung(2026, hole, hole('projekt')[0]!.werte);
+  for (const p of a.pruefungen.slice(0, 4)) assert.ok(p.ok, p.text);
+  assert.deepEqual(a.hinweise, [], 'Heizkosten laut Messdienst = gebucht, Wasser nach Zählern');
+  const summeEinzel = Object.values(a.einheiten).reduce((s, d) => s + d.summeKosten, 0);
+  assert.equal(summeEinzel, a.summeKosten);
+  assert.equal(a.ruecklageSoll, 600000);
+  assert.equal(a.entnahmen.length, 2, 'Dachrinnen und Zinsen vom Rücklagenkonto sind Entnahmen, nicht verteilt');
+  // Spitze = Kosten + Rücklage − Vorschuss-Soll, je Einheit; W02 hat zwei Monate nicht gezahlt
+  const w02 = hole('einheit').find((e) => e.werte.nr === 'W02')!.id;
+  assert.equal(a.einheiten[w02]!.rueckstand, 2 * plan.ergebnis.einheiten[w02]!.monat);
+  for (const d of Object.values(a.einheiten)) assert.equal(d.spitze, d.summeKosten + d.ruecklage - d.vorschuss);
+  // Heizkosten: W05 trägt laut Messdienst 3.600 €
+  const heiz = a.zeilen.find((z) => z.kostenart.schluessel === 'heizung')!;
+  assert.equal(heiz.anteile[hole('einheit').find((e) => e.werte.nr === 'W05')!.id], 360000);
+
+  const v = vermoegensbericht(2026, hole);
+  const hk = v.konten.find((k) => k.art === 'hausgeld')!, rk = v.konten.find((k) => k.art === 'ruecklage')!;
+  assert.equal(rk.ende, 4200000 + 600000 + 3150 - 420000, 'Rücklage: Anfang + Zuführung + Zinsen − Dachrinnen');
+  const buchHk = hole('buchung').filter((b) => b.werte.bankkonto === hk.id).reduce((s, b) => s + cent(b.werte.betrag), 0);
+  assert.equal(hk.ende, 820000 + buchHk);
+  assert.equal(v.forderungen, 2 * plan.ergebnis.einheiten[w02]!.monat);
+
+  const s = steuer35a(2026, hole);
+  assert.ok(s.posten.some((p) => p.art === 'handwerker' && p.arbeit === 82000 + 240000), 'Haustür und Dachrinnen (aus der Rücklage): Arbeitskosten laut Rechnung');
+  const summe = Object.values(s.je).reduce((x, d) => x + d.dienstleistung + d.handwerker, 0);
+  assert.equal(summe, s.posten.reduce((x, p) => x + p.arbeit, 0), 'alles verteilt');
+  assert.ok(s.posten.some((p) => p.art === 'dienstleistung' && p.name === 'Hausmeister' && p.arbeit === 300000));
+  assert.ok(ansaetzeAusJahr(2026, hole)[hole('kostenart').find((k) => k.werte.nr === '4110')!.id] === 3000);
+});
+
+async function frischeDb(): Promise<{ db: Db; weg: () => Promise<void> }> {
+  const name = 'cs_test_' + randomUUID().replace(/-/g, '');
+  const a = new pg.Client({ connectionString: BASIS }); await a.connect(); await a.query(`create database ${name}`); await a.end();
+  const url = new URL(BASIS); url.pathname = '/' + name;
+  const db = verbinden(url.toString());
+  await schemaAnlegen(db, register); await grundausstattung(db, register);
+  return { db, weg: async () => { await db.end(); const b = new pg.Client({ connectionString: BASIS }); await b.connect(); await b.query(`drop database ${name} with (force)`); await b.end(); } };
+}
+
+test('GoBD auf dem Server: fortlaufende Nummer je Jahr, festgeschrieben weder ändern noch löschen, Storno geht', async () => {
+  const { db, weg } = await frischeDb();
+  try {
+    const tun = (objekt: string, art: 'anlegen' | 'aendern' | 'loeschen', objektId: string, werte?: Record<string, unknown>) =>
+      befehlAusfuehren(db, register, SYSTEM, { id: randomUUID(), objekt, art, objektId, werte: werte as never, gesehen: Number.MAX_SAFE_INTEGER });
+    const projekt = randomUUID(), konto = randomUUID();
+    await tun('projekt', 'anlegen', projekt, { name: 'WEG Test' });
+    await tun('bankkonto', 'anlegen', konto, { projekt, name: 'Hausgeld', art: 'hausgeld' });
+    const b1 = randomUUID(), b2 = randomUUID(), b3 = randomUUID();
+    const p1 = await tun('buchung', 'anlegen', b1, { projekt, bankkonto: konto, datum: '2026-03-01', art: 'kosten', betrag: -100, text: 'Strom' });
+    const p2 = await tun('buchung', 'anlegen', b2, { projekt, bankkonto: konto, datum: '2026-03-02', art: 'kosten', betrag: -50, text: 'Wasser' });
+    const p3 = await tun('buchung', 'anlegen', b3, { projekt, bankkonto: konto, datum: '2027-01-02', art: 'kosten', betrag: -10, text: 'Neu' });
+    assert.deepEqual([p1.werte!.nr, p2.werte!.nr, p3.werte!.nr], ['2026-00001', '2026-00002', '2027-00001']);
+    await assert.rejects(tun('buchung', 'aendern', b2, { nr: '2026-00099' }), /Buchungsnummer/);
+    await tun('buchung', 'aendern', b1, { text: 'Allgemeinstrom' });
+    await tun('buchung', 'aendern', b1, { festgeschrieben: true });
+    await assert.rejects(tun('buchung', 'aendern', b1, { betrag: -99 }), /stornieren/);
+    await assert.rejects(tun('buchung', 'aendern', b1, { festgeschrieben: false }), /stornieren/);
+    await assert.rejects(tun('buchung', 'loeschen', b1), /nicht löschen/);
+    const s = await tun('buchung', 'anlegen', randomUUID(), { projekt, bankkonto: konto, datum: '2026-03-05', art: 'kosten', betrag: 100, text: 'Storno', storno_zu: b1, festgeschrieben: true });
+    assert.equal(s.werte!.nr, '2026-00003');
+    await tun('buchung', 'loeschen', b2);
+    const p4 = await tun('buchung', 'anlegen', randomUUID(), { projekt, bankkonto: konto, datum: '2026-04-01', art: 'kosten', betrag: -1, text: 'nach Löschen' });
+    assert.equal(p4.werte!.nr, '2026-00004', 'gelöschte Nummern werden nicht wieder vergeben');
+  } finally { await weg(); }
+});

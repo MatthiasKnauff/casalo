@@ -1,2 +1,5 @@
-# Weitere Images – baut die Pipeline mit demselben Tag wie das Haupt-Image
+# je Zeile: <name> <ordner>  →  Image <haupt-image>-<name>
+dateidienst dienste/dateidienst
+druckdienst dienste/druckdienst
+kidienst dienste/kidienst
 telefon telefon

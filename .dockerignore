@@ -1,7 +1,4 @@
 .git
-.github
-__pycache__
-*.pyc
-deploy
-telefon
-.pytest_cache
+node_modules
+dist
+**/__pycache__

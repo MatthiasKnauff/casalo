@@ -1,25 +1,76 @@
-# Casalo – Test- und Produktivserver. Image und Umgebung trägt die Pipeline ein,
-# HOST_PORT, VOLUME_NAME und die übrigen Variablen kommen aus dem Portainer-Stack (Deploy-Automatik).
+# Casalo – Vorlage für Test- und Produktivserver.
+# Image und Umgebung trägt die Pipeline ein; HOST_PORT, VOLUME_NAME und DB_PASSWORT kommen aus dem Portainer-Stack (Deploy-Automatik).
+# Die Datenbank und die Dienste sind nur für die App erreichbar (kein Port nach außen).
 services:
   app:
     image: __IMAGE__
     container_name: casalo-__APP_ENV__
     restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "${HOST_PORT}:8000"
     environment:
       APP_ENV: __APP_ENV__
       TZ: Europe/Berlin
-      ABRUF_UHRZEIT: ${ABRUF_UHRZEIT:-06:00}
+      DATABASE_URL: postgres://casalo:${DB_PASSWORT:-casalo}@db:5432/casalo
+      DATEIDIENST_URL: http://dateidienst:8000
+      DRUCKDIENST_URL: http://druckdienst:8000
+      KIDIENST_URL: http://kidienst:8000
+      DIENST_SCHLUESSEL: ${DB_PASSWORT:-casalo}
     volumes:
       - daten:/data
 
+  db:
+    image: postgres:18-alpine
+    container_name: casalo-__APP_ENV__-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: casalo
+      POSTGRES_PASSWORD: ${DB_PASSWORT:-casalo}
+      POSTGRES_DB: casalo
+      TZ: Europe/Berlin
+    volumes:
+      - datenbank:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U casalo -d casalo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Dateidienst: spricht mit dem Dateiserver (Ablage der Originale). Merkt sich nichts.
+  dateidienst:
+    image: __IMAGE_BASE__-dateidienst:__TAG__
+    container_name: casalo-__APP_ENV__-dateidienst
+    restart: unless-stopped
+    environment:
+      DIENST_SCHLUESSEL: ${DB_PASSWORT:-casalo}
+      TZ: Europe/Berlin
+
+  # Druckdienst: macht aus der fertigen Seite das PDF (Abrechnungen, Einladungen, Mahnungen). Merkt sich nichts.
+  druckdienst:
+    image: __IMAGE_BASE__-druckdienst:__TAG__
+    container_name: casalo-__APP_ENV__-druckdienst
+    restart: unless-stopped
+    environment:
+      DIENST_SCHLUESSEL: ${DB_PASSWORT:-casalo}
+      TZ: Europe/Berlin
+
+  # KI-Ausgang: die eine Stelle, die mit einer KI spricht (Anonymisierung, Protokoll, Kostendeckel).
+  kidienst:
+    image: __IMAGE_BASE__-kidienst:__TAG__
+    container_name: casalo-__APP_ENV__-kidienst
+    restart: unless-stopped
+    environment:
+      DIENST_SCHLUESSEL: ${DB_PASSWORT:-casalo}
+      TZ: Europe/Berlin
+
   # KI-Telefon: Asterisk an der Fritzbox + Sprachbot. Im Netzwerk des Servers (SIP und Sprache sind UDP).
-  # Fritzbox-Zugang und Schlüssel stellt man in Casalo ein (KI-Telefon → Einstellungen);
-  # der Container holt sie sich jede Minute. Bis dahin wartet er nur.
+  # Fritzbox-Zugang und Schlüssel stellt man in Casalo ein (Telefon → Einstellungen); der Container holt sie sich jede Minute.
   telefon:
     image: __IMAGE_BASE__-telefon:__TAG__
-    container_name: casalo-telefon-__APP_ENV__
+    container_name: casalo-__APP_ENV__-telefon
     restart: unless-stopped
     network_mode: host
     depends_on:
@@ -28,8 +79,10 @@ services:
       TZ: Europe/Berlin
       CASALO_PORT: ${HOST_PORT}
     volumes:
-      - daten:/casalo-daten:ro          # liest dort den Schlüssel für die Casalo-Schnittstelle
+      - daten:/casalo-daten:ro
 
 volumes:
   daten:
     name: ${VOLUME_NAME}
+  datenbank:
+    name: ${VOLUME_NAME}-db

@@ -20,10 +20,59 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Typprüfung und Tests (ohne grüne Tests kein Image)
+        env:
+          TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typen
+          npm test
+
+      - name: Dateidienst prüfen (gegen einen Test-Dateiserver)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-deu >/dev/null
+          pip install -q -r dienste/dateidienst/requirements.txt impacket httpx
+          cd dienste/dateidienst && python test_dienst.py
+
+      - name: Druckdienst prüfen (eine Seite wird zum PDF)
+        run: |
+          pip install -q -r dienste/druckdienst/requirements.txt httpx
+          cd dienste/druckdienst && python test_dienst.py
+
+      - name: KI-Ausgang prüfen (gegen nachgestellte Anbieter)
+        run: |
+          pip install -q -r dienste/kidienst/requirements.txt
+          cd dienste/kidienst && python test_dienst.py
+
+      - name: Geschwindigkeit im Browser (Klick unter 50 ms) und unter Last (100 Benutzer)
+        env:
+          DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+          PORT: 8000
+        run: |
+          npm run build
+          npx playwright install --with-deps chromium
+          node dist/server.mjs &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health >/dev/null && break; sleep 1; done
+          node tests/ui/klick.mjs
+          node tests/ui/last.mjs
 
       - name: Ziel und Version bestimmen
         id: meta
