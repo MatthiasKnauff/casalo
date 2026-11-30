@@ -128,6 +128,10 @@ export async function musterWeg(anlegen: Anlegen, verantwortlich: string, jetzt 
   for (const [i, [titel, mehrheit, antrag]] of tops.entries()) await anlegen('top', { projekt, versammlung: vers, nr: i + 1, titel, mehrheit, antrag });
   await anlegen('beschluss', { projekt, datum: `${jahr - 1}-11-20`, art: 'versammlung', ort: 'Ordentliche Eigentümerversammlung, TOP 3', gegenstand: `Wirtschaftsplan ${jahr}`, wortlaut: `Der Wirtschaftsplan ${jahr} mit den Einzelwirtschaftsplänen wird beschlossen; die Vorschüsse sind monatlich zum 3. fällig.`, ergebnis: 'angenommen', stimmen: '5 / 0 / 0' });
   await anlegen('beschluss', { projekt, datum: `${jahr - 1}-11-20`, art: 'versammlung', ort: 'Ordentliche Eigentümerversammlung, TOP 4', gegenstand: 'Erneuerung der Dachrinnen', wortlaut: 'Die Dachrinnen werden für bis zu 4.500 € erneuert; die Kosten werden der Erhaltungsrücklage entnommen.', ergebnis: 'angenommen', stimmen: '4 / 1 / 0' });
+  // Ein laufender Umlaufbeschluss (abstimmen im Eigentümerportal oder per Stimmzettel)
+  const tagPlus = (n: number) => new Date(jetzt.getTime() + n * 86400000).toISOString().slice(0, 10);
+  await anlegen('umlauf', { projekt, gegenstand: 'Fahrradbügel im Hof', mehrheit: 'allstimmig', versandt: tagPlus(-3), frist: tagPlus(21), stand: 'laeuft',
+    antrag: 'Im Hof neben dem Müllplatz werden vier Fahrradbügel aufgestellt. Die Kosten von bis zu 900 € brutto werden der Erhaltungsrücklage entnommen.' });
 
   // Objektbetreuung: Wartungsplan, ein offener Vorgang mit Auftrag, Versicherung, Notfallregel
   const hm = randomUUID(), rwm = randomUUID();

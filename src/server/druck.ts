@@ -152,7 +152,7 @@ export async function seitenBauen(db: Db, register: Modulregister, wer: Benutzer
 type Seite = Awaited<ReturnType<typeof seiteBauen>>;
 
 /** Verzeichnis: viele Einträge eines Objekts als Liste – gelesen als der Benutzer, in der übergebenen Reihenfolge. */
-export async function verzeichnisBauen(db: Db, register: Modulregister, wer: Benutzer, ausdruckId: string, ids: string[], filter: string): Promise<{ html: string; name: string }> {
+export async function verzeichnisBauen(db: Db, register: Modulregister, wer: Absender, ausdruckId: string, ids: string[], filter: string): Promise<{ html: string; name: string }> {
   const a = register.ausdrucke.find((x) => x.id === ausdruckId && x.verzeichnis);
   if (!a) throw new Ablehnung('Diesen Ausdruck gibt es nicht');
   const m = register.modell(a.objekt)!;

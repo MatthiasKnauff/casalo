@@ -25,6 +25,7 @@ import * as anm from './anmeldung';
 import { versionKopieren, versionsregelnAnmelden } from './versionen';
 import { ablageRouten } from './ablage';
 import { telefonRouten, telefonSchluessel } from './telefon';
+import { portalRouten } from './portal';
 import { bankRouten } from './bank';
 import { uebernahmeRouten } from './uebernahme';
 import { druckRouten } from './druck';
@@ -243,6 +244,7 @@ export async function baueServer(e: Einstellungen): Promise<FastifyInstance> {
   skizzeRouten(app, { nurAngemeldet });
   telefonRouten(app, { db, register, nurAngemeldet, nachBefehlen: () => void verteilen() });
   bankRouten(app, { db, register, nurAngemeldet, nachBefehlen: () => void verteilen() });
+  portalRouten(app, { db, register, nurAngemeldet, nachBefehlen: () => void verteilen() });
   void telefonSchluessel(db).catch((x) => console.warn(`Telefon-Schlüssel: ${(x as Error).message}`));
   druckRouten(app, { db, register, umgebung: e.umgebung, nurAngemeldet, nachBefehlen: () => void verteilen() });
   kiRouten(app, { db, nurAngemeldet });

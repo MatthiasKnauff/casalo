@@ -89,6 +89,7 @@ export const buero: ObjektModell = {
     { name: 'email', titel: 'E-Mail', art: 'email', gruppe: 'Anschrift' },
     { name: 'web', titel: 'Internet', art: 'text', gruppe: 'Anschrift' },
     { name: 'fints_produkt', titel: 'FinTS-Produkt-ID (Registrierung bei der Deutschen Kreditwirtschaft)', art: 'text', gruppe: 'Bank' },
+    { name: 'portal_aus', titel: 'Eigentümerportal abschalten (sonst melden sich Eigentümer:innen und Mieter:innen mit einem Link an ihre E-Mail-Adresse an)', art: 'ja_nein', gruppe: 'Portal' },
     { name: 'logo', titel: 'Logo', art: 'text', verborgen: true },   // Stand des Logos (Zeit) – das Bild selbst: Verwaltung → Hausverwaltung, /api/logo
     { name: 'nicht_aehnlich', titel: 'Adressen aufräumen: als nicht ähnlich gemerkte Werte', art: 'langtext', verborgen: true },   // {feld: ["a|b", …]}
     // Debugging-Modus: nur diese Rollen sehen in Verwaltung → Aufbau den Quelltext eines Bausteins

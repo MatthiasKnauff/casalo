@@ -18,6 +18,7 @@ import { befehlAusfuehren } from '../src/server/protokoll';
 import { grundausstattung } from '../src/server/grundausstattung';
 import { casaloRegelnAnmelden } from '../src/server/casalo';
 import { pruefeWerte } from '../src/kern/modell';
+import { dokumentErlaubt, portalSicht } from '../src/module/stammdaten/portal';
 
 const BASIS = process.env.TEST_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5433/postgres';
 casaloRegelnAnmelden();
@@ -409,4 +410,85 @@ test('Server: FinTS-Abruf – PIN verschlüsselt, ohne FinTS-Zugang oder PIN ver
     const s2 = (await app.inject({ method: 'GET', url: '/api/schnappschuss', headers: { cookie } })).json();
     assert.ok(!JSON.stringify(s2).includes('Pq7zz-9'), 'die PIN steht nirgends im Klartext');
   } finally { delete process.env.BANKDIENST_URL; await app.close(); await weg(); }
+});
+
+test('Eigentümerportal: jede:r sieht nur das Eigene – Verkauf, Miete, Umlauf und Dokumente', async () => {
+  const { hole } = await musterImSpeicher(new Date('2026-11-30T10:00:00Z'));
+  const k = (name: string) => hole('kontakt').find((x) => x.werte.name === name)!;
+  const sicht = (name: string) => portalSicht(k(name), hole, '2026-11-30');
+  const dieter = sicht('Dieter Alt'), emine = sicht('Emine Neu'), clara = sicht('Clara Probe'), greta = sicht('Greta Mieterin');
+  // verkauft zum 30.6.: W04 bleibt sichtbar (mit Konto aus der eigenen Zeit), aber nicht mehr aktuell – kein Umlauf, kein Einzelplan
+  assert.deepEqual(dieter.gemeinschaften[0]!.einheiten.map((e) => [e.nr, e.aktuell]), [['W04', false]]);
+  assert.equal(dieter.gemeinschaften[0]!.umlaeufe.length, 0);
+  assert.ok(!dieter.gemeinschaften[0]!.dokumente.some((d) => d.ausdruck === 'hausgeld.einzelplan'));
+  assert.deepEqual(emine.gemeinschaften[0]!.einheiten.map((e) => [e.nr, e.aktuell]), [['W04', true]]);
+  assert.deepEqual(emine.gemeinschaften[0]!.umlaeufe.map((u) => [u.gegenstand, u.einheiten.length, u.meine]), [['Fahrradbügel im Hof', 1, '']]);
+  assert.deepEqual(clara.gemeinschaften[0]!.einheiten.map((e) => e.nr).sort(), ['SP1', 'W03']);
+  assert.equal(clara.gemeinschaften[0]!.umlaeufe[0]!.einheiten.length, 2);
+  // Mieterin: ihre Wohnung, keine Abstimmung, keine Beschluss-Sammlung
+  assert.deepEqual(greta.gemeinschaften[0]!.einheiten.map((e) => [e.nr, e.rolle]), [['W05', 'miete']]);
+  assert.equal(greta.gemeinschaften[0]!.umlaeufe.length, 0);
+  assert.ok(!greta.gemeinschaften[0]!.dokumente.some((d) => d.ausdruck === 'beschluss.sammlung'));
+  // fremde Dokumente gibt es nicht
+  const planClara = clara.gemeinschaften[0]!.dokumente.find((d) => d.ausdruck === 'hausgeld.einzelplan')!;
+  assert.ok(planClara && dokumentErlaubt(clara, planClara.ausdruck, planClara.id));
+  assert.ok(!dokumentErlaubt(emine, planClara.ausdruck, planClara.id));
+});
+
+test('Server: Eigentümerportal – Link (Verwaltung und per E-Mail), einmal einlösen, abstimmen, Schaden melden, nur eigene Dokumente', async () => {
+  const { db, weg } = await frischeDb();
+  process.env.DATEN_PFAD = mkdtempSync(path.join(tmpdir(), 'casalo-'));
+  process.env.DRUCKDIENST_URL = 'http://127.0.0.1:9';   // niemand da – zeigt nur, dass die Prüfung durch ist
+  const app = await baueServer({ db, register, version: 'v-test', umgebung: 'test' });
+  try {
+    const ein = await app.inject({ method: 'POST', url: '/api/einrichtung', payload: { name: 'Matthias', anmeldename: 'mk', kennwort: 'ein-langes-kennwort', bueroname: 'Knauff Hausverwaltung', bundesland: 'Nordrhein-Westfalen', musterprojekt: true } });
+    const cookie = String(ein.headers['set-cookie']).split(';')[0]!;
+    const s = (await app.inject({ method: 'GET', url: '/api/schnappschuss', headers: { cookie } })).json();
+    const clara = s.objekte.kontakt.find((x: any) => x.werte.name === 'Clara Probe');
+    const firma = s.objekte.kontakt.find((x: any) => x.werte.name === 'Sanitär Schmitz');
+    // Verwaltung erzeugt den Link; für eine Firma ohne Eigentum gibt es keinen
+    assert.match((await app.inject({ method: 'POST', url: '/api/portal/link', headers: { cookie }, payload: { kontakt: firma.id } })).json().fehler, /keinen Portal-Link/);
+    const link = (await app.inject({ method: 'POST', url: '/api/portal/link', headers: { cookie }, payload: { kontakt: clara.id } })).json();
+    const t = new URL(link.url).searchParams.get('t')!;
+    assert.equal((await app.inject({ method: 'GET', url: '/api/portal/sicht' })).statusCode, 401);
+    const e1 = await app.inject({ method: 'POST', url: '/api/portal/einloesen', payload: { t } });
+    assert.equal(e1.statusCode, 200);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/portal/einloesen', payload: { t } })).statusCode, 401, 'nur einmal');
+    const pc = String(e1.headers['set-cookie']).split(';')[0]!;
+    assert.ok(pc.startsWith('casalo_portal='));
+    const sicht = (await app.inject({ method: 'GET', url: '/api/portal/sicht', headers: { cookie: pc } })).json();
+    assert.equal(sicht.name, 'Clara Probe');
+    assert.equal(sicht.verwaltung.name, 'Knauff Hausverwaltung');
+    const g = sicht.gemeinschaften[0];
+    // die Portal-Sitzung ist keine Anmeldung in Casalo
+    assert.equal((await app.inject({ method: 'GET', url: '/api/schnappschuss', headers: { cookie: pc } })).statusCode, 401);
+    // abstimmen: je eigene Einheit eine Stimme, Weg „portal“
+    assert.equal((await app.inject({ method: 'POST', url: '/api/portal/stimme', headers: { cookie: pc }, payload: { umlauf: g.umlaeufe[0].id, stimme: 'ja' } })).statusCode, 200);
+    // Schaden melden: Vorgang aus dem Portal
+    assert.equal((await app.inject({ method: 'POST', url: '/api/portal/meldung', headers: { cookie: pc }, payload: { gemeinschaft: g.id, einheit: g.einheiten.find((e: any) => e.nr === 'W03').einheit, titel: 'Fenster undicht', beschreibung: 'Schlafzimmer, seit dem Sturm', dringend: true } })).statusCode, 200);
+    const s2 = (await app.inject({ method: 'GET', url: '/api/schnappschuss', headers: { cookie } })).json();
+    assert.deepEqual(s2.objekte.stimme.map((x: any) => [x.werte.stimme, x.werte.weg]), [['ja', 'portal'], ['ja', 'portal']]);
+    const v = s2.objekte.vorgang.find((x: any) => x.werte.titel === 'Fenster undicht');
+    assert.deepEqual([v.werte.quelle, v.werte.melder, v.werte.dringend], ['portal', clara.id, true]);
+    const nach = (await app.inject({ method: 'GET', url: '/api/portal/sicht', headers: { cookie: pc } })).json().gemeinschaften[0];
+    assert.equal(nach.umlaeufe[0].meine, 'ja');
+    assert.equal(nach.vorgaenge[0].titel, 'Fenster undicht');
+    // Dokumente: fremde gibt es nicht; eigene gehen bis zum Druckdienst
+    const fremd = s2.objekte.eigentum.find((x: any) => x.werte.kontakt !== clara.id);
+    assert.equal((await app.inject({ method: 'GET', url: `/api/portal/dokument?ausdruck=hausgeld.einzelplan&id=${fremd.id}`, headers: { cookie: pc } })).statusCode, 404);
+    const eigen = nach.dokumente.find((d: any) => d.ausdruck === 'beschluss.sammlung');
+    assert.match((await app.inject({ method: 'GET', url: `/api/portal/dokument?ausdruck=${eigen.ausdruck}&id=${eigen.id}`, headers: { cookie: pc } })).json().fehler, /Druckdienst/);
+    // per E-Mail: gleiche Antwort für bekannte und unbekannte Adressen; nur die bekannte bekommt eine Nachricht mit Link
+    const a1 = (await app.inject({ method: 'POST', url: '/api/portal/anmelden', payload: { email: ' Clara@Example.org ' } })).json();
+    const a2 = (await app.inject({ method: 'POST', url: '/api/portal/anmelden', payload: { email: 'niemand@example.org' } })).json();
+    assert.deepEqual(a1, a2);
+    const mails = (await app.inject({ method: 'GET', url: '/api/schnappschuss', headers: { cookie } })).json().objekte.nachricht.filter((x: any) => String(x.werte.betreff).includes('Eigentümerportal'));
+    assert.deepEqual(mails.map((x: any) => x.werte.an), ['clara@example.org']);
+    assert.match(mails[0].werte.text, /Sehr geehrte Damen und Herren,|Clara/);
+    assert.match(mails[0].werte.text, /\/portal\?t=/);
+    // abgeschaltet: niemand kommt mehr hinein
+    const buero = s.objekte.buero[0];
+    await app.inject({ method: 'POST', url: '/api/befehle', headers: { cookie }, payload: { befehle: [{ id: randomUUID(), objekt: 'buero', art: 'aendern', objektId: buero.id, werte: { portal_aus: true }, gesehen: Number.MAX_SAFE_INTEGER }] } });
+    assert.equal((await app.inject({ method: 'GET', url: '/api/portal/sicht', headers: { cookie: pc } })).statusCode, 401);
+  } finally { delete process.env.DRUCKDIENST_URL; await app.close(); await weg(); }
 });

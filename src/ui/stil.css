@@ -2053,3 +2053,21 @@ ul.pruefungen li.ok { color: var(--gut); } ul.pruefungen li.rot { color: var(--g
 .top-zeile .feld-eingabe { width: 100%; font: inherit; padding: 4px 6px; border: 1px solid var(--rand); border-radius: 6px; background: var(--flaeche); color: inherit; }
 input.zahl-eingabe.kurz { width: 56px; font: inherit; padding: 2px 4px; border: 1px solid var(--rand); border-radius: 6px; text-align: right; background: var(--flaeche); color: inherit; }
 .ok { color: var(--gut); }
+
+/* Eigentümerportal (/portal): eine Spalte, gut lesbar am Handy */
+.portal { min-height: 100vh; display: flex; flex-direction: column; }
+.portal-inhalt { width: 100%; max-width: 860px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.portal-kopf h1 { margin: 4px 0 2px; font-size: 22px; }
+.portal-wahl { display: flex; flex-wrap: wrap; gap: 8px; }
+.portal-karte { background: var(--flaeche); border: 1px solid var(--rand); border-radius: calc(12px * var(--rund)); padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.portal-karte h2 { margin: 0; font-size: 16px; }
+.portal-karte .bericht { width: 100%; }
+.portal-hervor { border-color: var(--akzent); background: var(--akzent-hell); }
+.portal-umlauf h3 { margin: 0 0 4px; font-size: 15px; }
+.portal-text { white-space: pre-wrap; margin: 0 0 6px; }
+.portal-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.portal-liste li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--rand); }
+.portal-liste li:first-child { border-top: none; }
+.portal-liste .knopf.still { padding-left: 0; text-align: left; white-space: normal; }
+.portal-felder { display: flex; flex-direction: column; gap: 14px; min-width: min(480px, 100%); }
+@media (max-width: 640px) { .portal-karte .bericht :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(4)) { display: none; } }

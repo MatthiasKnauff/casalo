@@ -1,6 +1,6 @@
 // Ansichten der Module. Die Ansicht eines Objekts kommt von selbst (ObjektAnsicht: Baum, Tabelle, Detailkarte im Rahmen).
 // Hier steht nur, was ein Modul darüber hinaus zeigt – und was es an den Bausteinen über die Stellschrauben einstellt.
-import { AuftragZusatz, BankkontoZusatz, MahnungZusatz, MietvertragZusatz, NkZusatz, Mietkonten, TelefonZusatz, UmlaufZusatz, VersammlungZusatz, VorgangZusatz, WartungZusatz, wartungenAnlegen } from './casalo-betrieb';
+import { AuftragZusatz, BankkontoZusatz, KontaktPortal, MahnungZusatz, MietvertragZusatz, NkZusatz, Mietkonten, TelefonZusatz, UmlaufZusatz, VersammlungZusatz, VorgangZusatz, WartungZusatz, wartungenAnlegen } from './casalo-betrieb';
 import { BuchungZusatz, EinheitEigentuemer, Hausgeldkonten, Jahresabrechnung, Lastschriftlauf, PlanBearbeiten, Salden, SonderumlageZusatz, Steuer35a, UmsatzBuchen, Vermoegensbericht, kontenrahmenAnlegen, kontoauszugEinlesen, vorschlaegeBuchen, vorschlagSpalte } from './casalo';
 import { MeineUnterschrift } from './baukasten/unterschrift';
 import { HandyGeraete } from './handy';
@@ -389,6 +389,7 @@ const ANPASSUNG: Record<string, Anpassung> = {
   drucklayout: { kartenZusatz: (z) => <LayoutBearbeiten layout={z} oeffnen={layoutOeffnen} objektVon={(id) => zustand()!.module.flatMap((x) => x.ausdrucke ?? []).find((x) => x.id === id)?.objekt} /> },
   kontakt: {
     kachel: (z) => <KontaktKachel kontakt={z} />,
+    kartenZusatz: (z) => <KontaktPortal k={z} />,
     // wie im bisherigen Bauportal: oben Anrufen, E-Mail, Route, Ins Handy
     kartenOben: (z) => <KontaktOben kontakt={z} />,
     // weitere Kontaktwege jeweils unter dem ersten Eintrag ihrer Art; ohne Gruppe Ansprechpartner:in (Privatperson) stehen Ansprechpartner:innen unter der Anschrift

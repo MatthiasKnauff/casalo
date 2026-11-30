@@ -1,6 +1,7 @@
 // Oberfläche der Hausverwaltung über die Bausteine hinaus: Salden und Festschreiben, Storno, Kontenrahmen, Kontoauszug einlesen
 // und buchen, Wirtschaftsplan mit Einzelplänen und Sollstellung, Hausgeldkonten mit Mahnung, Lastschrift, Sonderumlage,
 // Jahresabrechnung, Vermögensbericht, § 35a. Gerechnet wird in den Modulen – hier nur zeigen und als Befehle ausführen.
+import { anredeVon } from '../module/verwaltung/versand';
 import { For, Show, createMemo, createSignal, type JSX } from 'solid-js';
 import type { Vorlage, Zeile } from '../kern/befehl';
 import { cent, euro, geld, geldC, gewichte, verteile, einheitenR, schluesselTitel, eigentuemerAm, type Schluessel } from '../module/buchhaltung/rechnen';
@@ -42,7 +43,8 @@ const Ohne = () => <section class="blatt"><p class="still-text">Bitte oben eine 
 
 // ================= Versand an Eigentümer:innen und Mieter:innen =================
 
-export interface Sendung { kontakt: string; betreff: string; text: string; ausdruck: string; eintrag: string }
+/** Eine Sendung: Kern des Briefs und welches Dokument dazugehört („Ihre Einzelabrechnung 2026“) – wo es liegt (Anhang oder Portal), ergänzt versenden. */
+export interface Sendung { kontakt: string; betreff: string; kern: string; dokument: string; ausdruck: string; eintrag: string }
 /**
  * Über die zentrale Versandstelle verschicken – je Empfänger:in, wie sie es wünscht (Adressen → „per“): E-Mail mit dem Ausdruck
  * als PDF; „Post“ (oder keine E-Mail-Adresse) kommt auf die Liste zum Drucken. Das Portal folgt – bis dahin geht es per E-Mail.
@@ -54,15 +56,17 @@ export function versenden(liste: Sendung[], was: string): { mail: number; post: 
     const k = sicht.kontakt?.[x.kontakt]?.werte ?? {};
     const mail = String(k.email ?? '').trim();
     if (k.versand === 'post' || !mail.includes('@')) { post.push(String(k.name ?? '')); continue; }
-    vs.push({ objekt: 'nachricht', art: 'anlegen', objektId: neueKennung(), werte: { an: mail, kontakt: x.kontakt, betreff: x.betreff, text: x.text, anhaenge: `druck|${x.ausdruck}|${x.eintrag}`,
+    // Portal: nur der Hinweis per E-Mail – das Dokument selbst liegt im Eigentümerportal
+    const portal = k.versand === 'portal';
+    vs.push({ objekt: 'nachricht', art: 'anlegen', objektId: neueKennung(), werte: { an: mail, kontakt: x.kontakt, betreff: x.betreff,
+      text: briefText(x.kontakt, `${x.kern}\n\n${portal ? `Für Sie im Eigentümerportal: ${x.dokument} – ${location.origin}/portal` : `Im Anhang (PDF): ${x.dokument}.`}`), anhaenge: portal ? '' : `druck|${x.ausdruck}|${x.eintrag}`,
       art: 'mitteilung', stand: 'wartet', projekt: projektId()!, quelle: `${x.ausdruck}|${x.eintrag}` } });
   }
   if (vs.length) ausfuehrenMehrere(vs, was);
   hinweis(`${vs.length} E-Mails liegen im Postausgang${post.length ? ` · per Post (bitte drucken): ${post.join(', ')}` : ''}.`);
   return { mail: vs.length, post };
 }
-const anrede = (kontakt: string) => { const k = sicht.kontakt?.[kontakt]?.werte ?? {}; return k.anrede === 'herr' ? `Sehr geehrter Herr ${String(k.name ?? '').split(' ').at(-1)}` : k.anrede === 'frau' ? `Sehr geehrte Frau ${String(k.name ?? '').split(' ').at(-1)}` : 'Guten Tag'; };
-export const briefText = (kontakt: string, kern: string) => `${anrede(kontakt)},\n\n${kern}\n\nMit freundlichen Grüßen\n${String(sicht.buero?.[Object.keys(sicht.buero ?? {})[0] ?? '']?.werte.name ?? 'Ihre Hausverwaltung')}`;
+export const briefText = (kontakt: string, kern: string) => `${anredeVon(sicht.kontakt?.[kontakt]?.werte ?? {})}\n\n${kern}\n\nMit freundlichen Grüßen\n${String(sicht.buero?.[Object.keys(sicht.buero ?? {})[0] ?? '']?.werte.name ?? 'Ihre Hausverwaltung')}`;
 
 // ================= Buchhaltung =================
 
@@ -308,7 +312,7 @@ export function PlanBearbeiten(p: { plan: Zeile }) {
           <div class="reihe"><button class="knopf haupt" disabled={p.plan.werte.stand !== 'beschlossen' || !soll().neu.length} onClick={sollAnlegen}>Sollstellung {jahr()}</button>
             <Show when={p.plan.werte.stand === 'beschlossen' && darf('nachricht', 'schreiben')}><button class="knopf" onClick={() => versenden(eigentuemerFuer(`${jahr()}-01-01`).map((x) => ({ kontakt: String(x.werte.kontakt), ausdruck: 'hausgeld.einzelplan', eintrag: x.id,
               betreff: `Einzelwirtschaftsplan ${jahr()} – ${String(gemeinschaft().name ?? '')}, Einheit ${einheitNr(x.werte.einheit)}`,
-              text: briefText(String(x.werte.kontakt), `anbei erhalten Sie Ihren Einzelwirtschaftsplan ${jahr()} mit dem monatlichen Hausgeld für die Einheit ${einheitNr(x.werte.einheit)}.`) })), `Einzelpläne ${jahr()} senden`)}>Einzelpläne senden</button></Show></div>
+              kern: `der Wirtschaftsplan ${jahr()} ist beschlossen. Daraus ergibt sich Ihr monatliches Hausgeld für die Einheit ${einheitNr(x.werte.einheit)}.`, dokument: `Ihr Einzelwirtschaftsplan ${jahr()}` })), `Einzelpläne ${jahr()} senden`)}>Einzelpläne senden</button></Show></div>
         </Show>
       </fieldset>
     </>
@@ -515,7 +519,7 @@ export function Jahresabrechnung() {
     const liste = hole('einzelabrechnung').filter((x) => x.werte.abrechnung === ab.id && x.werte.eigentum).map((x) => {
       const kontakt = String(sicht.eigentum?.[String(x.werte.eigentum)]?.werte.kontakt ?? '');
       return { kontakt, ausdruck: 'abrechnung.einzeln', eintrag: x.id, betreff: `Jahresabrechnung ${String(ab.werte.jahr)} – ${String(gemeinschaft().name ?? '')}, Einheit ${einheitNr(x.werte.einheit)}`,
-        text: briefText(kontakt, `anbei erhalten Sie Ihre Einzelabrechnung ${String(ab.werte.jahr)} für die Einheit ${einheitNr(x.werte.einheit)}. Über die Abrechnungsspitze beschließt die nächste Eigentümerversammlung.`) };
+        kern: `die Jahresabrechnung ${String(ab.werte.jahr)} ist erstellt. Über die Abrechnungsspitze beschließt die nächste Eigentümerversammlung.`, dokument: `Ihre Einzelabrechnung für die Einheit ${einheitNr(x.werte.einheit)}` };
     }).filter((x) => x.kontakt);
     versenden(liste, `Jahresabrechnung ${String(ab.werte.jahr)} versenden`);
     if (ab.werte.stand === 'erstellt') ausfuehren({ objekt: 'abrechnung', art: 'aendern', objektId: ab.id, werte: { stand: 'versandt' } }, 'Abrechnung versandt');

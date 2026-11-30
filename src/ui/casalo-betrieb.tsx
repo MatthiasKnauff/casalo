@@ -13,7 +13,7 @@ import { projektId } from './projekt';
 import { Auswahlliste } from './baukasten/auswahlliste';
 import { Dialog } from './baukasten/dialog';
 import { Formular } from './baukasten/formular';
-import { briefText, hole, versenden } from './casalo';
+import { hole, versenden } from './casalo';
 import { Rahmen } from './baukasten/rahmen';
 import { betriebskosten, mietkonto, monatsmiete } from '../module/miete/rechnen';
 import { euro, geldC } from '../module/buchhaltung/rechnen';
@@ -43,8 +43,8 @@ export function VersammlungZusatz(p: { v: Zeile }) {
   /** Einladung an alle, die am Tag Eigentümer:in sind – je Person einmal, mit der Einladung als PDF (oder per Post). */
   const einladen = () => {
     const tag = heute(), personen = [...new Set(hole('eigentum').filter((x) => String(x.werte.von ?? '') <= tag && (!x.werte.bis || String(x.werte.bis) >= tag)).map((x) => String(x.werte.kontakt)))];
-    const text = `hiermit laden wir Sie zur ${String(p.v.werte.titel ?? 'Eigentümerversammlung')} am ${datumText(p.v.werte.datum)}${p.v.werte.uhrzeit ? ` um ${String(p.v.werte.uhrzeit)} Uhr` : ''} ein (${String(p.v.werte.ort ?? '')}). Die Einladung mit Tagesordnung und Beschlussvorschlägen finden Sie im Anhang.${p.v.werte.online && p.v.werte.link ? ` Online teilnehmen: ${String(p.v.werte.link)}` : ''}`;
-    versenden(personen.map((k) => ({ kontakt: k, ausdruck: 'versammlung.einladung', eintrag: p.v.id, betreff: `Einladung: ${String(p.v.werte.titel ?? '')} am ${datumText(p.v.werte.datum)}`, text: briefText(k, text) })), 'Einladung senden');
+    const text = `hiermit laden wir Sie zur ${String(p.v.werte.titel ?? 'Eigentümerversammlung')} am ${datumText(p.v.werte.datum)}${p.v.werte.uhrzeit ? ` um ${String(p.v.werte.uhrzeit)} Uhr` : ''} ein (${String(p.v.werte.ort ?? '')}).${p.v.werte.online && p.v.werte.link ? ` Online teilnehmen: ${String(p.v.werte.link)}` : ''}`;
+    versenden(personen.map((k) => ({ kontakt: k, ausdruck: 'versammlung.einladung', eintrag: p.v.id, betreff: `Einladung: ${String(p.v.werte.titel ?? '')} am ${datumText(p.v.werte.datum)}`, kern: text, dokument: 'Einladung mit Tagesordnung und Beschlussvorschlägen' })), 'Einladung senden');
     ausfuehren({ objekt: 'versammlung', art: 'aendern', objektId: p.v.id, werte: { einladung_am: tag, stand: 'eingeladen' } }, 'Einladung versandt');
   };
   const setzen = (t: Zeile, werte: Record<string, unknown>) => ausfuehren({ objekt: 'top', art: 'aendern', objektId: t.id, werte: werte as never }, 'TOP ändern');
@@ -351,7 +351,7 @@ export function MahnungZusatz(p: { m: Zeile }) {
     <Show when={darf('nachricht', 'schreiben') && kontakt() && p.m.werte.stand === 'offen'}>
       <fieldset><legend>Versand</legend><div class="reihe"><button class="knopf" onClick={() => versenden([{ kontakt: kontakt(), ausdruck: 'hausgeld.mahnung', eintrag: p.m.id,
         betreff: `${['', 'Zahlungserinnerung', 'Mahnung', 'Letzte Mahnung'][Number(p.m.werte.stufe)]} – Hausgeld ${String(gemeinschaft().name ?? '')}`,
-        text: briefText(kontakt(), `auf Ihrem Hausgeldkonto sind Beträge offen – die Aufstellung finden Sie im Anhang. Bitte überweisen Sie bis ${datumText(p.m.werte.frist)}.`) }], 'Mahnung senden')}>Per E-Mail senden</button></div></fieldset>
+        kern: `auf Ihrem Hausgeldkonto sind Beträge offen. Bitte überweisen Sie bis ${datumText(p.m.werte.frist)}.`, dokument: 'Aufstellung der offenen Beträge' }], 'Mahnung senden')}>Per E-Mail senden</button></div></fieldset>
     </Show>
   );
 }
@@ -361,7 +361,7 @@ export function NkZusatz(p: { n: Zeile }) {
   const mieter = () => String(sicht.mietvertrag?.[String(p.n.werte.mietvertrag ?? '')]?.werte.mieter ?? '');
   const senden = () => {
     versenden([{ kontakt: mieter(), ausdruck: 'miete.nk', eintrag: p.n.id, betreff: `Betriebskostenabrechnung ${String(p.n.werte.jahr)}`,
-      text: briefText(mieter(), `anbei erhalten Sie die Betriebskostenabrechnung für ${String(p.n.werte.jahr)}.`) }], 'Betriebskostenabrechnung senden');
+      kern: `die Betriebskostenabrechnung für ${String(p.n.werte.jahr)} ist erstellt.`, dokument: `Betriebskostenabrechnung ${String(p.n.werte.jahr)}` }], 'Betriebskostenabrechnung senden');
     ausfuehren({ objekt: 'nkabrechnung', art: 'aendern', objektId: p.n.id, werte: { versandt: heute() } }, 'Versand vermerken');
   };
   return (
@@ -369,5 +369,30 @@ export function NkZusatz(p: { n: Zeile }) {
       <p classList={{ rot: !p.n.werte.versandt && String(p.n.werte.frist ?? '9999') < heute() }}>{p.n.werte.versandt ? `Versandt am ${datumText(p.n.werte.versandt)}.` : `Muss bis ${datumText(p.n.werte.frist)} zugehen – danach keine Nachforderung mehr (§ 556 Abs. 3 BGB).`}</p>
       <Show when={darf('nachricht', 'schreiben') && mieter()}><div class="reihe"><button class="knopf" onClick={senden}>An die Mieter:in senden</button></div></Show>
     </fieldset>
+  );
+}
+
+/** Karte eines Kontakts mit Eigentum oder Mietvertrag: Anmeldelink für das Eigentümerportal erzeugen (7 Tage gültig) und weitergeben. */
+export function KontaktPortal(p: { k: Zeile }) {
+  const hat = () => lebende('eigentum').some((e) => e.werte.kontakt === p.k.id) || lebende('mietvertrag').some((m) => m.werte.mieter === p.k.id);
+  const [link, setLink] = createSignal<{ url: string; tage: number } | null>(null);
+  const erzeugen = async () => setLink(await ruf<{ url: string; tage: number }>('/api/portal/link', { kontakt: p.k.id }));
+  const kopieren = async () => { await navigator.clipboard.writeText(link()!.url); hinweis('Link kopiert.'); };
+  return (
+    <Show when={hat() && darf('nachricht', 'schreiben')}>
+      <fieldset><legend>Eigentümerportal</legend>
+        <p class="still-text">Anmeldung im Portal mit einem Link an {String(p.k.werte.email || 'die E-Mail-Adresse')}{p.k.werte.versand === 'portal' ? ' – Dokumente gehen über das Portal.' : '.'} Für ein Telefonat oder zum Ansehen: Link erzeugen und weitergeben.</p>
+        <div class="reihe"><button class="knopf" onClick={() => void erzeugen()}>Anmeldelink erzeugen</button></div>
+      </fieldset>
+      <Show when={link()}>{(l) => (
+        <Dialog titel="Anmeldelink für das Portal" onAbbrechen={() => setLink(null)} knoepfe={<>
+          <a class="knopf" href={l().url} target="_blank" rel="noopener">Portal so ansehen</a>
+          <button class="knopf haupt" onClick={() => void kopieren()}>Kopieren</button>
+        </>}>
+          <p>Der Link gilt {l().tage} Tage und nur einmal. Wer ihn öffnet, ist als {String(p.k.werte.name)} im Portal angemeldet.</p>
+          <p class="portal-text"><code>{l().url}</code></p>
+        </Dialog>
+      )}</Show>
+    </Show>
   );
 }
