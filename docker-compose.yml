@@ -3,7 +3,7 @@
 # Die Datenbank und die Dienste sind nur für die App erreichbar (kein Port nach außen).
 services:
   app:
-    image: ghcr.io/matthiasknauff/casalo:v0.1.5
+    image: ghcr.io/matthiasknauff/casalo:v0.1.6
     container_name: casalo-prod
     restart: unless-stopped
     depends_on:
@@ -44,7 +44,7 @@ services:
 
   # Dateidienst: spricht mit dem Dateiserver (Ablage der Originale). Merkt sich nichts.
   dateidienst:
-    image: ghcr.io/matthiasknauff/casalo-dateidienst:v0.1.5
+    image: ghcr.io/matthiasknauff/casalo-dateidienst:v0.1.6
     container_name: casalo-prod-dateidienst
     restart: unless-stopped
     environment:
@@ -53,7 +53,7 @@ services:
 
   # Druckdienst: macht aus der fertigen Seite das PDF (Abrechnungen, Einladungen, Mahnungen). Merkt sich nichts.
   druckdienst:
-    image: ghcr.io/matthiasknauff/casalo-druckdienst:v0.1.5
+    image: ghcr.io/matthiasknauff/casalo-druckdienst:v0.1.6
     container_name: casalo-prod-druckdienst
     restart: unless-stopped
     environment:
@@ -62,7 +62,7 @@ services:
 
   # KI-Ausgang: die eine Stelle, die mit einer KI spricht (Anonymisierung, Protokoll, Kostendeckel).
   kidienst:
-    image: ghcr.io/matthiasknauff/casalo-kidienst:v0.1.5
+    image: ghcr.io/matthiasknauff/casalo-kidienst:v0.1.6
     container_name: casalo-prod-kidienst
     restart: unless-stopped
     environment:
@@ -72,7 +72,7 @@ services:
   # KI-Telefon: Asterisk an der Fritzbox + Sprachbot. Im Netzwerk des Servers (SIP und Sprache sind UDP).
   # Fritzbox-Zugang und Schlüssel stellt man in Casalo ein (Telefon → Einstellungen); der Container holt sie sich jede Minute.
   telefon:
-    image: ghcr.io/matthiasknauff/casalo-telefon:v0.1.5
+    image: ghcr.io/matthiasknauff/casalo-telefon:v0.1.6
     container_name: casalo-prod-telefon
     restart: unless-stopped
     network_mode: host
