@@ -143,5 +143,9 @@ export async function musterWeg(anlegen: Anlegen, verantwortlich: string, jetzt 
   await anlegen('kontakt', { name: 'Rhein-Ruhr Versicherung AG', art: 'firma', gewerk: 'Versicherung', ort: 'Düsseldorf' }, vers1);
   await anlegen('police', { projekt, art: 'gebaeude', versicherer: vers1, nummer: 'WG-4711-0815', beitrag: 2087.5, selbstbehalt: 250, ablauf: `${jahr + 1}-01-01`, summe: 'Wert 1914: 28.000 M' });
   await anlegen('notfallregel', { notfallart: 'wasser', gemeinschaft: projekt, aktion: 'weiterleiten', firma: hm, ansage: 'Ich verbinde Sie mit dem Notdienst von Sanitär Schmitz.' });
+  // W05 ist vermietet (Sondereigentumsverwaltung für Frank Gross): Mietvertrag ab März des Vorjahres – für die Betriebskostenabrechnung
+  const mieterin = randomUUID();
+  await anlegen('kontakt', { name: 'Greta Mieterin', art: 'mieter', strasse: 'Lindenallee 7', plz: '45127', ort: 'Essen', email: 'greta@example.org' }, mieterin);
+  await anlegen('mietvertrag', { projekt, einheit: nr('W05'), mieter: mieterin, art: 'wohnraum', beginn: `${j}-03-01`, kaltmiete: 950, nk_vz: 220, hk_vz: 120, personen: 2, kaution: 2850, kaution_konto: 'Mietkautionskonto Sparkasse Essen', zahlart: 'ueberweisung' });
   return projekt;
 }

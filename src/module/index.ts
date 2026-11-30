@@ -12,5 +12,6 @@ import { verwaltung } from './verwaltung/beipackzettel';
 import { versammlungModul } from './versammlung/beipackzettel';
 import { betreuung } from './betreuung/beipackzettel';
 import { telefonModul } from './telefon/beipackzettel';
+import { miete } from './miete/beipackzettel';
 
-export const register = new Modulregister([stammdaten, buchhaltung, bank, hausgeld, abrechnungModul, versammlungModul, betreuung, telefonModul, adressen, projekte, dateien, verwaltung]);
+export const register = new Modulregister([stammdaten, buchhaltung, bank, hausgeld, abrechnungModul, versammlungModul, betreuung, telefonModul, miete, adressen, projekte, dateien, verwaltung]);

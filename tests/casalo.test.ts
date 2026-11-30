@@ -337,3 +337,43 @@ test('Server: Beschluss-Sammlung nummeriert und bleibt; KI-Telefon erkennt, prü
     assert.ok(!JSON.stringify(s2).includes('dg-geheim'));
   } finally { await app.close(); await weg(); }
 });
+
+// ---------------- Mietverwaltung, DATEV ----------------
+import { mietzeit, mietmonate, mietkonto, betriebskosten } from '../src/module/miete/rechnen';
+import { datevBuchungsstapel, datevBytes, datevPruefen } from '../src/module/buchhaltung/datev';
+
+test('Miete: Mietzeit, Mietkonto, Betriebskostenabrechnung der Muster-WEG nach Mietzeit', async () => {
+  assert.deepEqual(mietzeit({ beginn: '2026-03-01' }, 2026), { von: '2026-03-01', bis: '2026-12-31', tage: 306, anteil: 306 / 365 });
+  assert.equal(mietzeit({ beginn: '2020-01-01', ende: '2025-06-30' }, 2026).tage, 0);
+  assert.deepEqual(mietmonate({ beginn: '2026-11-15' }, '2026-01-01', '2027-01-31'), ['2026-11', '2026-12', '2027-01']);
+  const v = { id: 'v', werte: { beginn: '2026-01-01', kaltmiete: 500, nk_vz: 100, hk_vz: 50 } };
+  const k = mietkonto(v, [{ id: 'b', werte: { art: 'miete', mietvertrag: 'v', datum: '2026-01-03', betrag: 650 } }, { id: 'c', werte: { art: 'miete', mietvertrag: 'x', datum: '2026-02-03', betrag: 650 } }], '2026-02-10');
+  assert.deepEqual([k.monate, k.soll, k.gezahlt, k.saldo], [2, 130000, 65000, 65000]);
+  const { hole } = await musterImSpeicher(new Date('2027-03-01'));
+  const vertrag = hole('mietvertrag')[0]!;
+  const nk = betriebskosten(2026, hole, vertrag, hole('projekt')[0]!.werte);
+  assert.ok(nk.zeilen.length > 5, 'umlegbare Kostenarten der W05');
+  assert.ok(!nk.zeilen.some((z) => z.name === 'Verwaltervergütung' || z.name.startsWith('Instandhaltung')), 'Verwaltung und Instandhaltung sind nicht umlegbar');
+  for (const z of nk.zeilen) assert.equal(z.anteil, Math.round(z.einheit * 306 / 365));
+  assert.equal(nk.vorauszahlung, 10 * 34000);
+  assert.equal(nk.ergebnis, nk.kosten - nk.vorauszahlung);
+  assert.equal(nk.frist, '2027-12-31');
+});
+
+test('DATEV: Buchungsstapel EXTF 700 mit Bank als Konto und Sachkonto als Gegenkonto, Windows-1252', async () => {
+  const { hole } = await musterImSpeicher(new Date('2027-03-01'));
+  const g = { ...hole('projekt')[0]!.werte, datev_berater: '1234567', datev_mandant: '10001' };
+  assert.deepEqual(datevPruefen(g, hole), []);
+  const d = datevBuchungsstapel(2026, g, hole, new Date(2027, 0, 5, 10, 0, 0));
+  const z = d.text.split('\r\n');
+  assert.match(z[0]!, /^"EXTF";700;21;"Buchungsstapel";13;20270105100000000;;"CA";"";"";1234567;10001;20260101;4;20260101;20261231;/);
+  assert.equal(z[1], DATEV_KOPF);
+  const strom = z.find((x) => x.includes('"Allgemeinstrom"'))!;
+  assert.match(strom, /^588,30;"H";"EUR";;;;1200;4080;;\d{4};/);
+  const hausgeld = z.find((x) => x.includes('"Hausgeld 01/2026 W01"'))!;
+  assert.match(hausgeld, /;"S";"EUR";;;;1200;8100;/);
+  assert.ok(z.some((x) => /;"H";"EUR";;;;1200;1210;/.test(x)), 'Umbuchung in die Rücklage: Gegenkonto Rücklagenkonto');
+  assert.equal(datevBytes('Gebühr €')[3], 0xfc);
+  assert.equal(datevBytes('Gebühr €').at(-1), 0x80);
+});
+const DATEV_KOPF = 'Umsatz (ohne Soll/Haben-Kz);Soll/Haben-Kennzeichen;WKZ Umsatz;Kurs;Basis-Umsatz;WKZ Basis-Umsatz;Konto;Gegenkonto (ohne BU-Schlüssel);BU-Schlüssel;Belegdatum;Belegfeld 1;Belegfeld 2;Skonto;Buchungstext';

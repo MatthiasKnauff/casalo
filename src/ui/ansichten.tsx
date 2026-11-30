@@ -1,6 +1,6 @@
 // Ansichten der Module. Die Ansicht eines Objekts kommt von selbst (ObjektAnsicht: Baum, Tabelle, Detailkarte im Rahmen).
 // Hier steht nur, was ein Modul darüber hinaus zeigt – und was es an den Bausteinen über die Stellschrauben einstellt.
-import { AuftragZusatz, TelefonZusatz, UmlaufZusatz, VersammlungZusatz, VorgangZusatz, WartungZusatz, wartungenAnlegen } from './casalo-betrieb';
+import { AuftragZusatz, MietvertragZusatz, Mietkonten, TelefonZusatz, UmlaufZusatz, VersammlungZusatz, VorgangZusatz, WartungZusatz, wartungenAnlegen } from './casalo-betrieb';
 import { BuchungZusatz, EinheitEigentuemer, Hausgeldkonten, Jahresabrechnung, Lastschriftlauf, PlanBearbeiten, Salden, SonderumlageZusatz, Steuer35a, UmsatzBuchen, Vermoegensbericht, kontenrahmenAnlegen, kontoauszugEinlesen, vorschlaegeBuchen, vorschlagSpalte } from './casalo';
 import { MeineUnterschrift } from './baukasten/unterschrift';
 import { HandyGeraete } from './handy';
@@ -350,7 +350,7 @@ function Darstellung() {
   return <Rahmen schluessel="verwaltung.darstellung" inhalt={<Darstellungsseite />} />;
 }
 
-const EIGENE: Record<string, () => JSX.Element> = { 'buchhaltung.salden': Salden, 'hausgeld.konten': Hausgeldkonten, 'abrechnung.jahresabrechnung': Jahresabrechnung, 'abrechnung.vermoegen': Vermoegensbericht, 'abrechnung.steuer': Steuer35a, 'verwaltung.konto': MeinKonto, 'verwaltung.darstellung': Darstellung, 'verwaltung.rechte': () => <Rahmen schluessel="verwaltung.rechte" inhalt={<Rechte />} />, 'verwaltung.buero': Buero, 'verwaltung.ablage': AblageVerbindung, 'verwaltung.mail': MailVersand, 'verwaltung.updates': Updates, 'verwaltung.aufbau': AufbauAnsicht, 'dateien.dateien': DateienAnsicht, 'dateien.alle': AlleDateien, 'dateien.eingang': EingangAnsicht };
+const EIGENE: Record<string, () => JSX.Element> = { 'buchhaltung.salden': Salden, 'hausgeld.konten': Hausgeldkonten, 'abrechnung.jahresabrechnung': Jahresabrechnung, 'abrechnung.vermoegen': Vermoegensbericht, 'abrechnung.steuer': Steuer35a, 'miete.mietkonten': Mietkonten, 'verwaltung.konto': MeinKonto, 'verwaltung.darstellung': Darstellung, 'verwaltung.rechte': () => <Rahmen schluessel="verwaltung.rechte" inhalt={<Rechte />} />, 'verwaltung.buero': Buero, 'verwaltung.ablage': AblageVerbindung, 'verwaltung.mail': MailVersand, 'verwaltung.updates': Updates, 'verwaltung.aufbau': AufbauAnsicht, 'dateien.dateien': DateienAnsicht, 'dateien.alle': AlleDateien, 'dateien.eingang': EingangAnsicht };
 // Was die Module an den Bausteinen einstellen – nur über die vorgesehenen Stellschrauben (baukasten/anpassung.ts).
 // Mehrere wählen: ein Feld für alle setzen und die Auswahl als Excel – dazu kommt vom Baustein der Papierkorb
 const ANPASSUNG: Record<string, Anpassung> = {
@@ -374,6 +374,7 @@ const ANPASSUNG: Record<string, Anpassung> = {
   wartung: { kartenZusatz: (z) => <WartungZusatz w={z} />,
     knoepfe: () => (darf('wartung', 'schreiben') ? [{ titel: 'Übliche Prüfungen anlegen', zeichen: 'liste', gruppe: 'Wartung', tun: () => wartungenAnlegen() }] : []) },
   telefon: { kartenZusatz: () => <TelefonZusatz /> },
+  mietvertrag: { kartenZusatz: (z) => <MietvertragZusatz v={z} /> },
   projekt: {
     kachel: (z) => <ProjektKachel projekt={z} />,   // Projekte als Karten (wie im bisherigen Bauportal)
     kartenZusatz: (z) => <><OrdnerWahl projekt={z} /><Beteiligte projekt={z} /><Mitglieder projekt={z} /></>,

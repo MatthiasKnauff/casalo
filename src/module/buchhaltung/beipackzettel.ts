@@ -23,6 +23,7 @@ export const bankkonto: ObjektModell = {
     { name: 'bic', titel: 'BIC', art: 'text', kartenBreite: 3, gruppe: 'Konto' },
     { name: 'bank', titel: 'Bank', art: 'text', inListe: true, breite: 160, kartenBreite: 3, gruppe: 'Konto' },
     { name: 'anfangssaldo', titel: 'Saldo bei Übernahme in €', art: 'zahl', kartenBreite: 3, gruppe: 'Konto' },
+    { name: 'datev_konto', titel: 'DATEV-Finanzkonto (Vorgabe 1200 / 1210)', art: 'text', kartenBreite: 3, gruppe: 'Konto' },
     { name: 'anfangsdatum', titel: 'Stand vom', art: 'datum', kartenBreite: 3, gruppe: 'Konto' },
     { name: 'zugang', titel: 'Umsätze kommen', art: 'auswahl', kartenBreite: 6, gruppe: 'Abruf', optionen: [
       { wert: 'datei', titel: 'als Datei (CAMT.053, MT940 oder CSV aus dem Online-Banking)' },
@@ -62,7 +63,7 @@ export const kostenart: ObjektModell = {
 
 export const BUCHUNG_ARTEN = [
   { wert: 'kosten', titel: 'Kosten / Einnahme der Gemeinschaft' }, { wert: 'hausgeld', titel: 'Hausgeld / Zahlung Eigentümer:in' },
-  { wert: 'ruecklage', titel: 'Erhaltungsrücklage' }, { wert: 'umbuchung', titel: 'Umbuchung zwischen Konten' }, { wert: 'sonstig', titel: 'sonstiges' },
+  { wert: 'ruecklage', titel: 'Erhaltungsrücklage' }, { wert: 'umbuchung', titel: 'Umbuchung zwischen Konten' }, { wert: 'miete', titel: 'Miete (Mietverwaltung)' }, { wert: 'sonstig', titel: 'sonstiges' },
 ];
 
 export const buchung: ObjektModell = {
@@ -80,6 +81,7 @@ export const buchung: ObjektModell = {
     { name: 'gegenkonto', titel: 'auf Konto', art: 'verweis', ziel: 'bankkonto', kartenBreite: 2, gruppe: 'Buchung', wenn: { art: ['umbuchung'] } },
     { name: 'kostenart', titel: 'Kostenart', art: 'verweis', ziel: 'kostenart', inListe: true, breite: 180, kartenBreite: 3, gruppe: 'Buchung', wenn: { art: ['kosten'] } },
     { name: 'einheit', titel: 'Einheit', art: 'verweis', ziel: 'einheit', inListe: true, breite: 90, kartenBreite: 3, gruppe: 'Buchung' },
+    { name: 'mietvertrag', titel: 'Mietvertrag', art: 'verweis', ziel: 'mietvertrag', kartenBreite: 3, gruppe: 'Buchung', wenn: { art: ['miete'] } },
     { name: 'text', titel: 'Buchungstext', art: 'text', inListe: true, breite: 260, gruppe: 'Buchung' },
     { name: 'arbeitskosten', titel: 'davon Arbeitskosten nach § 35a in €', art: 'zahl', spalte: true, kartenBreite: 3, gruppe: 'Beleg', wenn: { art: ['kosten'] } },
     { name: 'beleg', titel: 'Beleg-Nr. / Rechnungs-Nr.', art: 'text', spalte: true, kartenBreite: 3, gruppe: 'Beleg' },

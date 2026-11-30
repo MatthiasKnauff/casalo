@@ -5,6 +5,7 @@ import { For, Show, createMemo, createSignal, type JSX } from 'solid-js';
 import type { Vorlage, Zeile } from '../kern/befehl';
 import { cent, euro, geld, geldC, gewichte, verteile, einheitenR, schluesselTitel, eigentuemerAm, type Schluessel } from '../module/buchhaltung/rechnen';
 import { KONTENRAHMEN } from '../module/buchhaltung/kontenrahmen';
+import { datevBuchungsstapel, datevBytes, datevPruefen } from '../module/buchhaltung/datev';
 import { umsaetzeLesen, vorschlagAusgang, vorschlagEingang, type Kandidat, type Umsatz, type Vorschlag } from '../module/bank/einlesen';
 import { ibanGueltig, lastschriftDatei, pruefen as sepaPruefen, type Einzug } from '../module/hausgeld/sepa';
 import { kontoEinheit, naechsteStufe, sollstellung } from '../module/hausgeld/rechnen';
@@ -16,6 +17,7 @@ import { hinweis } from './unterbau/meldungen';
 import { projektId } from './projekt';
 import { Auswahlliste } from './baukasten/auswahlliste';
 import { Datumsfeld } from './baukasten/datum';
+import { Dialog } from './baukasten/dialog';
 import { Rahmen } from './baukasten/rahmen';
 import { herunterladen } from './baukasten/herunterladen';
 import { dateiWaehlen } from './baukasten/dateiwahl';
@@ -55,6 +57,12 @@ export function Salden() {
     const offen = imJahr.filter((b) => !b.werte.festgeschrieben);
     return { konten, kostenarten, offen, anzahl: imJahr.length };
   });
+  const datev = () => {
+    const h = datevPruefen(gemeinschaft(), hole);
+    const d = datevBuchungsstapel(jahr(), gemeinschaft(), hole);
+    herunterladen(new Blob([datevBytes(d.text) as BlobPart], { type: 'text/csv;charset=windows-1252' }), d.name);
+    if (h.length) hinweis(`DATEV-Datei erstellt. Hinweise: ${h.slice(0, 3).join(' ')}${h.length > 3 ? ` (und ${h.length - 3} weitere)` : ''}`);
+  };
   const festschreiben = () => {
     const o = daten().offen;
     if (!o.length) return;
@@ -62,7 +70,8 @@ export function Salden() {
     hinweis(`${o.length} Buchungen ${jahr()} festgeschrieben – sie lassen sich nur noch stornieren.`);
   };
   return (
-    <Rahmen schluessel="buchhaltung.salden" knoepfe={darf('buchung', 'schreiben') ? [{ titel: 'Jahr festschreiben', zeichen: 'haken', gruppe: 'Buchhaltung', gesperrt: !daten().offen.length, tun: festschreiben }] : []}
+    <Rahmen schluessel="buchhaltung.salden" knoepfe={[...(darf('buchung', 'schreiben') ? [{ titel: 'Jahr festschreiben', zeichen: 'haken', gruppe: 'Buchhaltung', gesperrt: !daten().offen.length, tun: festschreiben }] : []),
+      { titel: 'DATEV-Export', zeichen: 'datei_runter', gruppe: 'Buchhaltung', tun: datev }]}
       inhalt={<Show when={projektId()} fallback={<Ohne />}><section class="blatt">
         <div class="reihe"><h2>Konten & Salden {jahr()}</h2><JahrWahl jahr={jahr()} onJahr={setJahr} /></div>
         <p class="still-text">{daten().anzahl} Buchungen im Jahr · {daten().offen.length ? `${daten().offen.length} noch nicht festgeschrieben` : 'alle festgeschrieben 🔒'}</p>
@@ -390,13 +399,41 @@ export function SonderumlageZusatz(p: { s: Zeile }) {
   );
 }
 
-/** Karte einer Einheit: ihre Eigentümer:innen mit Zeitraum. */
+/** Karte einer Einheit: ihre Eigentümer:innen mit Zeitraum – und der Eigentümerwechsel (Verkauf, Erbfall) in einem Schritt. */
 export function EinheitEigentuemer(p: { e: Zeile }) {
   const liste = () => hole('eigentum').filter((x) => x.werte.einheit === p.e.id).sort((a, b) => String(b.werte.von ?? '').localeCompare(String(a.werte.von ?? '')));
+  const [wechsel, setWechsel] = createSignal(false);
+  const [kaeufer, setKaeufer] = createSignal('');
+  const [tag, setTag] = createSignal(heute());
+  const aktuelle = () => liste().filter((x) => !x.werte.bis || String(x.werte.bis) >= tag());
+  /** Wechsel zum Tag des Grundbucheintrags: die bisherigen enden am Vortag, die neue Eigentümer:in beginnt; Sollposten ab dem Tag gehen auf sie über. */
+  const eintragen = () => {
+    if (!kaeufer()) { hinweis('Bitte die neue Eigentümer:in wählen (vorher in den Adressen anlegen).', { art: 'fehler' }); return; }
+    const vortag = datumPlus(tag(), { tage: -1 }), neu = neueKennung();
+    const vs: Vorlage[] = [
+      ...aktuelle().map((x): Vorlage => ({ objekt: 'eigentum', art: 'aendern', objektId: x.id, werte: { bis: vortag } })),
+      { objekt: 'eigentum', art: 'anlegen', objektId: neu, werte: { projekt: projektId()!, einheit: p.e.id, kontakt: kaeufer(), von: tag(), zahlart: 'ueberweisung' } },
+      ...hole('forderung').filter((f) => f.werte.einheit === p.e.id && String(f.werte.faellig ?? '') >= tag() && !f.werte.lauf && aktuelle().some((x) => x.id === f.werte.eigentum))
+        .map((f): Vorlage => ({ objekt: 'forderung', art: 'aendern', objektId: f.id, werte: { eigentum: neu } })),
+    ];
+    ausfuehrenMehrere(vs, `Eigentümerwechsel ${String(p.e.werte.nr)}`);
+    setWechsel(false);
+    hinweis('Eingetragen. Offene Posten vor dem Stichtag bleiben bei den bisherigen Eigentümer:innen; für die Lastschrift braucht es ein neues Mandat.');
+  };
   return (
     <fieldset><legend>Eigentümer:innen<span class="anzahl">{liste().length}</span></legend>
       <ul class="kontakt-projekte"><For each={liste()} fallback={<li class="still-text">Noch niemand eingetragen (Stammdaten → Eigentümer:innen).</li>}>{(x) =>
         <li><span>{kontaktName(x.werte.kontakt)} · seit {String(x.werte.von ?? '').split('-').reverse().join('.')}{x.werte.bis ? ` bis ${String(x.werte.bis).split('-').reverse().join('.')}` : ''}{x.werte.zahlart === 'lastschrift' ? ' · Lastschrift' : ''}</span></li>}</For></ul>
+      <Show when={darf('eigentum', 'schreiben')}><div class="reihe"><button class="knopf" onClick={() => setWechsel(true)}>Eigentümerwechsel …</button></div></Show>
+      <Show when={wechsel()}>
+        <Dialog titel={`Eigentümerwechsel ${String(p.e.werte.nr)}`} onAbbrechen={() => setWechsel(false)}
+          knoepfe={<><button class="knopf" onClick={() => setWechsel(false)}>Abbrechen</button><button class="knopf haupt" onClick={eintragen}>Eintragen</button></>}>
+          <p class="still-text">Stichtag ist der Tag der Eintragung im Grundbuch (§ 16 WEG: bis dahin haftet die bisherige Eigentümer:in für das Hausgeld). Sollposten ab dem Stichtag gehen auf die neue Eigentümer:in über; die Abrechnungsspitze geht an die, die beim Beschluss Eigentümer:in ist.</p>
+          <div class="feld"><label for="ew-tag">Stichtag (Grundbucheintrag)</label><Datumsfeld id="ew-tag" titel="Stichtag" wert={tag()} sofort onWert={(w) => setTag(w || heute())} /></div>
+          <div class="feld"><Auswahlliste titel="Neue Eigentümer:in" platzhalter="aus den Adressen …" wert={kaeufer() || null}
+            optionen={lebende('kontakt').filter((k) => k.werte.art === 'eigentuemer' || !k.werte.art).sort((a, b) => String(a.werte.name).localeCompare(String(b.werte.name), 'de')).map((k) => ({ wert: k.id, titel: String(k.werte.name) }))} onWert={setKaeufer} /></div>
+        </Dialog>
+      </Show>
     </fieldset>
   );
 }

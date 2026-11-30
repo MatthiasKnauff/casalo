@@ -3,7 +3,9 @@
 import type { Beipackzettel } from '../../kern/modul';
 import type { ObjektModell } from '../../kern/modell';
 import { BUCHEN, FINANZEN_LESEN } from '../buchhaltung/beipackzettel';
-import { SCHLUESSEL } from '../buchhaltung/rechnen';
+import { SCHLUESSEL, geld, geldC, schluesselTitel, einheitenR, type Schluessel } from '../buchhaltung/rechnen';
+import type { Druckquelle } from '../../kern/druck';
+import { wirtschaftsplan as planRechnen, type KostenartR } from './rechnen';
 
 export const wirtschaftsplan: ObjektModell = {
   name: 'wirtschaftsplan', titel: 'Wirtschaftsplan', titelMehrzahl: 'Wirtschaftspläne', anzeigeFeld: 'jahr', sortierFeld: 'jahr',
@@ -111,6 +113,45 @@ export const sonderumlage: ObjektModell = {
   ],
 };
 
+const PLAN_BRAUCHT = ['einheit', 'kostenart', 'wirtschaftsplan', 'wp_ansatz', 'verbrauch'].map((objekt) => ({ objekt, feld: 'projekt', wert: 'projekt' }));
+
+/** Einzelwirtschaftsplan einer Einheit (§ 28 Abs. 1 WEG) für den jüngsten beschlossenen Plan – gerechnet wie in der Oberfläche. */
+export const DRUCKQUELLEN: Record<string, Druckquelle> = {
+  'hausgeld.einzelplan': {
+    braucht: PLAN_BRAUCHT,
+    tabellen: (hole, e) => {
+      const p = String(e.werte.projekt);
+      const plaene = hole('wirtschaftsplan', 'projekt', p).filter((w) => w.werte.stand === 'beschlossen').sort((a, b) => String(b.werte.jahr).localeCompare(String(a.werte.jahr)));
+      const plan = plaene[0];
+      if (!plan) return [{ spalten: [{ titel: 'Hinweis' }], zeilen: [{ zellen: ['Es gibt noch keinen beschlossenen Wirtschaftsplan.'] }] }];
+      const jahr = Number(plan.werte.jahr);
+      const kostenarten: KostenartR[] = hole('kostenart', 'projekt', p).sort((a, b) => String(a.werte.nr ?? '').localeCompare(String(b.werte.nr ?? ''), 'de', { numeric: true }))
+        .map((k) => ({ id: k.id, name: String(k.werte.name ?? ''), schluessel: String(k.werte.schluessel || 'mea') as Schluessel, gruppe: String(k.werte.gruppe ?? '') }));
+      const ansaetze = Object.fromEntries(hole('wp_ansatz', 'projekt', p).filter((a) => a.werte.wirtschaftsplan === plan.id).map((a) => [String(a.werte.kostenart), Math.round(Number(a.werte.betrag ?? 0) * 100)]));
+      const vorjahr: Record<string, Record<string, number>> = {};
+      for (const v of hole('verbrauch', 'projekt', p).filter((x) => String(x.werte.jahr) === String(jahr - 1))) (vorjahr[String(v.werte.kostenart)] ??= {})[String(v.werte.einheit)] = Number(v.werte.betrag || v.werte.wert || 0);
+      const r = planRechnen(einheitenR(hole('einheit', 'projekt', p)), kostenarten, ansaetze, Math.round(Number(plan.werte.ruecklage ?? 0) * 100), vorjahr);
+      const d = r.einheiten[String(e.werte.einheit)];
+      if (!d) return [];
+      const anteil = Number(e.werte.anteil || 100) / 100;
+      return [{ spalten: [{ titel: `Wirtschaftsplan ${jahr}` }, { titel: 'Verteilt nach' }, { titel: 'Gesamt', rechts: true }, { titel: 'Ihr Anteil', rechts: true }], zeilen: [
+        ...r.zeilen.map((z) => ({ zellen: [z.kostenart.name, schluesselTitel(z.kostenart.schluessel), geldC(z.betrag), geldC(d.anteile[z.kostenart.id] ?? 0)] })),
+        { zellen: ['Zuführung zur Erhaltungsrücklage', 'Miteigentumsanteile', geldC(r.ruecklage), geldC(d.anteile.ruecklage ?? 0)] },
+        { zellen: ['Summe im Jahr', '', geldC(r.summe), geldC(d.jahr)], art: 'summe' as const },
+        { zellen: [`Monatlicher Vorschuss ab ${String(plan.werte.ab_monat || 1).padStart(2, '0')}/${jahr}${anteil < 1 ? ` (Ihr Anteil ${Math.round(anteil * 100)} %)` : ''}`, '', '', geldC(Math.round(d.monat * anteil))], art: 'summe' as const },
+      ] }];
+    },
+  },
+  'hausgeld.mahnung': {
+    braucht: [],
+    tabellen: (_hole, e) => [{ spalten: [{ titel: 'Offener Posten' }, { titel: 'Betrag', rechts: true }], zeilen: [
+      ...String(e.werte.aufstellung ?? '').split('\n').filter(Boolean).map((z) => { const [t, b] = z.split(': '); return { zellen: [t ?? z, b ?? ''] }; }),
+      ...(Number(e.werte.gebuehr) ? [{ zellen: ['Mahngebühr', geld(e.werte.gebuehr)] }] : []),
+      { zellen: ['Zu zahlen', geld(Number(e.werte.rueckstand ?? 0) + Number(e.werte.gebuehr ?? 0))], art: 'summe' as const },
+    ] }],
+  },
+};
+
 export const hausgeld: Beipackzettel = {
   id: 'hausgeld',
   handy: 'lesen',
@@ -121,6 +162,25 @@ export const hausgeld: Beipackzettel = {
   beschreibung: 'Wirtschaftsplan mit Einzelplänen, Sollstellung, Konto je Einheit, SEPA-Lastschrift, Mahnwesen und Sonderumlagen.',
   braucht: ['buchhaltung'],
   objekte: [wirtschaftsplan, wpAnsatz, forderung, lastschrift, mahnung, sonderumlage],
+  ausdrucke: [
+    { id: 'hausgeld.einzelplan', titel: 'Einzelwirtschaftsplan', objekt: 'eigentum', dateiname: 'Einzelwirtschaftsplan {einheit} {kontakt}', fuss: '{buero} · Einzelwirtschaftsplan', rolle: 'abrechnung',
+      bloecke: [
+        { id: 'kopf', art: 'briefkopf' },
+        { id: 'titel', art: 'titel', text: 'Einzelwirtschaftsplan', unter: '{projekt.name} – Einheit {einheit}' },
+        { id: 'an', art: 'felder', felder: ['kontakt', 'einheit', 'zahlart'] },
+        { id: 'plan', art: 'berechnet', quelle: 'hausgeld.einzelplan', titel: 'Ihr Anteil am Wirtschaftsplan' },
+        { id: 'hinweis', art: 'absatz', text: 'Die Vorschüsse sind jeweils zum Fälligkeitstag des Monats auf das Hausgeldkonto der Gemeinschaft zu zahlen bzw. werden – bei erteiltem SEPA-Mandat – eingezogen. Sie gelten, bis ein neuer Wirtschaftsplan beschlossen ist, wenn die Gemeinschaft das so beschlossen hat.' },
+      ] },
+    { id: 'hausgeld.mahnung', titel: 'Mahnung', objekt: 'mahnung', dateiname: 'Mahnung {einheit} {datum}', fuss: '{buero} · Hausgeld', rolle: 'mahnung',
+      bloecke: [
+        { id: 'kopf', art: 'briefkopf' },
+        { id: 'titel', art: 'titel', text: '{stufe}', unter: '{projekt.name} – Einheit {einheit}' },
+        { id: 'an', art: 'felder', felder: ['eigentum', 'datum', 'frist'] },
+        { id: 'text', art: 'absatz', text: 'Sehr geehrte Damen und Herren,\n\nauf dem Hausgeldkonto Ihrer Einheit sind die folgenden Beträge offen. Bitte überweisen Sie den Betrag bis zum genannten Datum auf das Hausgeldkonto der Gemeinschaft. Sollte sich Ihre Zahlung mit diesem Schreiben überschnitten haben, betrachten Sie es bitte als gegenstandslos.' },
+        { id: 'posten', art: 'berechnet', quelle: 'hausgeld.mahnung', titel: 'Offene Posten' },
+        { id: 'gruss', art: 'absatz', text: 'Mit freundlichen Grüßen\n{buero}' },
+      ] },
+  ],
   ansichten: [
     { id: 'plaene', titel: 'Wirtschaftspläne', abschnitt: 'Hausgeld', zeichen: 'plan', objekt: 'wirtschaftsplan', brauchtProjekt: true,
       hilfe: 'Der Wirtschaftsplan eines Jahres: in der Karte je Kostenart der Ansatz, darunter die Einzelwirtschaftspläne mit dem monatlichen Vorschuss je Einheit. Verbrauchs- und Heizkosten verteilt Casalo nach den Werten des Vorjahres.\n\n„Vorschlag aus dem Vorjahr“ übernimmt die tatsächlichen Kosten des Vorjahres als Ansätze. Ist der Plan beschlossen, legt „Sollstellung“ die Monatsvorschüsse je Einheit an.' },

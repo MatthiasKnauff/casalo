@@ -12,7 +12,7 @@ export const projekt: ObjektModell = {
   projektFeld: 'id',
   // Anlegen können nur Rollen, die alle Gemeinschaften sehen. Ändern: wer schreiben darf UND der Gemeinschaft zugeordnet ist.
   rechte: { lesen: ALLE, schreiben: ['leitung', 'buchhaltung', 'sachbearbeitung'], loeschen: ['leitung'] },
-  eingeklappt: ['Abrechnung', 'Versammlung', 'Ablage'],
+  eingeklappt: ['Abrechnung', 'Versammlung', 'DATEV', 'Ablage'],
   felder: [
     { name: 'name', titel: 'Name (z. B. WEG Musterstraße 12)', art: 'text', pflicht: true, inListe: true, breite: 260, gruppe: 'Gemeinschaft' },
     { name: 'nummer', titel: 'Objekt-Nr.', art: 'text', inListe: true, breite: 90, kartenBreite: 2, gruppe: 'Gemeinschaft' },
@@ -44,6 +44,10 @@ export const projekt: ObjektModell = {
     ] },
     { name: 'hybrid', titel: 'Online-Teilnahme beschlossen (§ 23 Abs. 1a WEG)', art: 'ja_nein', kartenBreite: 3, gruppe: 'Versammlung' },
     { name: 'beirat', titel: 'Verwaltungsbeirat', art: 'mehrfach', ziel: 'kontakt', gruppe: 'Versammlung' },
+    { name: 'datev_berater', titel: 'DATEV-Beraternummer', art: 'text', kartenBreite: 3, gruppe: 'DATEV' },
+    { name: 'datev_mandant', titel: 'DATEV-Mandantennummer', art: 'text', kartenBreite: 3, gruppe: 'DATEV' },
+    { name: 'datev_hausgeld', titel: 'Erlöskonto Hausgeld (Vorgabe 8100)', art: 'text', kartenBreite: 3, gruppe: 'DATEV' },
+    { name: 'datev_sonstig', titel: 'Sammelkonto Sonstiges (Vorgabe 1590)', art: 'text', kartenBreite: 3, gruppe: 'DATEV' },
     { name: 'ordner', titel: 'Ordner auf dem Dateiserver', art: 'text', gruppe: 'Ablage' },
     { name: 'notiz', titel: 'Notiz', art: 'langtext', gruppe: 'Notiz' },
     { name: 'kennung', titel: 'Kennung aus der Übernahme', art: 'text', verborgen: true },

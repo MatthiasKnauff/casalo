@@ -359,7 +359,7 @@ test('Server: Einrichtungsassistent, Anmeldung, Kennwort, Befehle, gefilterter L
     const cookie = (await ruf('/api/anmelden', { body: { anmeldename: 'mk', kennwort: 'ein-langes-kennwort' } })).cookie!;
     const z = (await ruf('/api/zustand', { cookie })).daten;
     assert.equal(z.benutzer.admin, true);
-    assert.deepEqual(z.module.map((m: any) => m.id), ['stammdaten', 'buchhaltung', 'bank', 'hausgeld', 'abrechnung', 'versammlung', 'betreuung', 'telefon', 'adressen', 'projekte', 'dateien', 'verwaltung']);
+    assert.deepEqual(z.module.map((m: any) => m.id), ['stammdaten', 'buchhaltung', 'bank', 'hausgeld', 'abrechnung', 'versammlung', 'betreuung', 'telefon', 'miete', 'adressen', 'projekte', 'dateien', 'verwaltung']);
     assert.equal(z.rechte.kontakt.loeschen, true);
     const s0 = (await ruf('/api/schnappschuss', { cookie })).daten;
     assert.equal(s0.objekte.buero[0].werte.name, 'GK3');
@@ -628,7 +628,7 @@ test('Versandstelle: Mitteilungen gleich, Erinnerungen einmal am Tag je Adresse 
   const r = v.pakete(N, spaeter, {});
   assert.equal(r.lauf, '2026-11-27');
   assert.deepEqual(r.pakete.map((p) => p.ids), [['1'], ['2', '3']]);
-  assert.equal(r.pakete[1]!.betreff, '2 Erinnerungen aus der Casalo');
+  assert.equal(r.pakete[1]!.betreff, '2 Erinnerungen aus Casalo');
   assert.deepEqual(v.pakete(N, spaeter, { letzter: '2026-11-27' }).pakete.map((p) => p.ids), [['1']]);   // heute schon gebündelt
   assert.equal(v.anredeVon({ anrede: 'Frau', ansprechpartner: 'Erika Muster' }), 'Sehr geehrte Frau Muster,');
   assert.equal(v.anredeVon({ name: 'Muster GmbH' }), 'Sehr geehrte Damen und Herren,');

@@ -14,6 +14,9 @@ import { Auswahlliste } from './baukasten/auswahlliste';
 import { Dialog } from './baukasten/dialog';
 import { Formular } from './baukasten/formular';
 import { hole } from './casalo';
+import { Rahmen } from './baukasten/rahmen';
+import { betriebskosten, mietkonto, monatsmiete } from '../module/miete/rechnen';
+import { euro, geldC } from '../module/buchhaltung/rechnen';
 
 const heute = () => new Date().toISOString().slice(0, 10);
 const datumText = (d: unknown) => String(d ?? '').split('-').reverse().join('.');
@@ -240,5 +243,49 @@ export function TelefonZusatz() {
         </Dialog>}
       </Show>
     </Show>
+  );
+}
+
+// ================= Mietverwaltung =================
+
+/** Karte eines Mietvertrags: Mietkonto und Betriebskostenabrechnung eines Jahres erstellen (festgehalten, druckbar). */
+export function MietvertragZusatz(p: { v: Zeile }) {
+  const konto = createMemo(() => mietkonto(p.v, hole('buchung'), heute()));
+  const [jahr, setJahr] = createSignal(new Date().getFullYear() - 1);
+  const nk = createMemo(() => betriebskosten(jahr(), hole, p.v, gemeinschaft()));
+  const vorhanden = () => hole('nkabrechnung').find((x) => x.werte.mietvertrag === p.v.id && String(x.werte.jahr) === String(jahr()));
+  const erstellen = () => {
+    const r = nk(), alt = vorhanden();
+    const werte = { projekt: projektId()!, mietvertrag: p.v.id, jahr: String(jahr()), zeitraum: `${datumText(r.mietzeit.von)} – ${datumText(r.mietzeit.bis)} (${r.mietzeit.tage} Tage)`,
+      kosten: euro(r.kosten), vorauszahlung: euro(r.vorauszahlung), ergebnis: euro(r.ergebnis), frist: r.frist, zeilen: JSON.stringify(r.zeilen.map((z) => ({ ...z, einheit: euro(z.einheit), anteil: euro(z.anteil) }))) };
+    ausfuehren(alt ? { objekt: 'nkabrechnung', art: 'aendern', objektId: alt.id, werte } : { objekt: 'nkabrechnung', art: 'anlegen', objektId: neueKennung(), werte }, `Betriebskostenabrechnung ${jahr()}`);
+    hinweis('Erstellt – drucken unter Miete → Betriebskostenabrechnungen.');
+  };
+  return (
+    <>
+      <fieldset><legend>Mietkonto</legend>
+        <p>Soll {geldC(konto().soll)} ({konto().monate} Monate) · gezahlt {geldC(konto().gezahlt)} · <span classList={{ rot: konto().saldo > 0 }}>Saldo {geldC(konto().saldo)}</span></p>
+        <p class="still-text">Monatsmiete {geldC(monatsmiete(p.v.werte))}. Zahlungen sind Buchungen der Art „Miete“ mit diesem Vertrag.</p>
+      </fieldset>
+      <fieldset><legend>Betriebskostenabrechnung</legend>
+        <div class="reihe"><Auswahlliste titel="Jahr" aussehen="kapsel" vorsatz="Jahr" wert={String(jahr())} optionen={[0, 1, 2, 3].map((i) => String(new Date().getFullYear() - i)).map((j) => ({ wert: j, titel: j }))} onWert={(w) => setJahr(Number(w))} /></div>
+        <p class="still-text">Mietzeit {datumText(nk().mietzeit.von)} – {datumText(nk().mietzeit.bis)} · umlegbar {geldC(nk().kosten)} · Vorauszahlungen {geldC(nk().vorauszahlung)} · <b>{nk().ergebnis >= 0 ? `Nachzahlung ${geldC(nk().ergebnis)}` : `Guthaben ${geldC(-nk().ergebnis)}`}</b></p>
+        <p class="still-text">Muss bis {datumText(nk().frist)} zugehen (§ 556 Abs. 3 BGB).{nk().zeilen.length ? '' : ' Noch keine umlegbaren Kosten – an den Kostenarten „auf Mieter:innen umlegbar“ ankreuzen.'}</p>
+        <Show when={darf('nkabrechnung', 'schreiben') && nk().mietzeit.tage > 0}><div class="reihe"><button class="knopf haupt" onClick={erstellen}>{vorhanden() ? 'Neu erstellen' : 'Erstellen'}</button></div></Show>
+      </fieldset>
+    </>
+  );
+}
+
+export function Mietkonten() {
+  const zeilen = createMemo(() => hole('mietvertrag').map((v) => ({ v, ...mietkonto(v, hole('buchung'), heute()) })));
+  return (
+    <Rahmen schluessel="miete.mietkonten" inhalt={<Show when={projektId()} fallback={<section class="blatt"><p class="still-text">Bitte oben eine Gemeinschaft wählen.</p></section>}><section class="blatt">
+      <h2>Mietkonten</h2>
+      <table class="bericht"><thead><tr><th>Einheit</th><th>Mieter:in</th><th class="zahl">Monatsmiete</th><th class="zahl">Soll</th><th class="zahl">Gezahlt</th><th class="zahl">Saldo</th></tr></thead>
+        <tbody><For each={zeilen()} fallback={<tr><td colSpan={6} class="still-text">Noch keine Mietverträge.</td></tr>}>{(x) => <tr>
+          <td>{String(sicht.einheit?.[String(x.v.werte.einheit)]?.werte.nr ?? '')}</td><td>{kontaktName(x.v.werte.mieter)}{x.v.werte.ende ? ` (bis ${datumText(x.v.werte.ende)})` : ''}</td>
+          <td class="zahl">{geldC(monatsmiete(x.v.werte))}</td><td class="zahl">{geldC(x.soll)}</td><td class="zahl">{geldC(x.gezahlt)}</td><td class="zahl" classList={{ rot: x.saldo > 0 }}>{geldC(x.saldo)}</td></tr>}</For></tbody></table>
+    </section></Show>} />
   );
 }
