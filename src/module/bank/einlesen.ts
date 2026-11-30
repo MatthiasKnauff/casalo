@@ -112,7 +112,7 @@ export function umsaetzeLesen(text: string): Umsatz[] {
 
 // ---------- Buchungsvorschläge ----------
 export type Sicherheit = 'sicher' | 'wahrscheinlich' | 'unklar';
-export interface Vorschlag { art: 'hausgeld' | 'kosten'; einheit?: string; kostenart?: string; text: string; sicherheit: Sicherheit; gruende: string[] }
+export interface Vorschlag { art: 'hausgeld' | 'kosten' | 'miete'; einheit?: string; kostenart?: string; mietvertrag?: string; text: string; sicherheit: Sicherheit; gruende: string[] }
 export interface Kandidat { einheit: string; nr: string; namen: string[]; ibans: string[]; monat: number }
 
 const woerter = (s: string) => new Set((s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().match(/[a-z]{3,}/g) ?? []));
@@ -153,4 +153,19 @@ export function vorschlagAusgang(u: Umsatz, kostenarten: { id: string; name: str
   if (!treffer.length) return null;
   const eindeutig = treffer.length === 1 || treffer[1]!.n < treffer[0]!.n;
   return { art: 'kosten', kostenart: treffer[0]!.k.id, text: treffer[0]!.k.name, sicherheit: eindeutig ? 'wahrscheinlich' : 'unklar', gruende: ['Stichwort'] };
+}
+
+/** Mieteingang einem Mietvertrag zuordnen: IBAN bzw. Name der Mieter:in und Betrag = Monatsmiete. */
+export function vorschlagMiete(u: Umsatz, vertraege: { id: string; einheit: string; nr: string; namen: string[]; ibans: string[]; monat: number }[]): Vorschlag | null {
+  if (u.betrag <= 0) return null;
+  const nameW = woerter(u.name);
+  const b = vertraege.map((v) => {
+    let p = 0; const g: string[] = [];
+    if (u.iban && v.ibans.map(ibanRein).includes(u.iban)) { p += 60; g.push('IBAN der Mieter:in'); }
+    if (v.namen.some((n) => [...woerter(n)].some((w) => nameW.has(w)))) { p += 25; g.push('Name'); }
+    if (Math.round(v.monat * 100) > 0 && Math.round(u.betrag * 100) === Math.round(v.monat * 100)) { p += 25; g.push('Betrag = Monatsmiete'); }
+    return { p, v, g };
+  }).filter((x) => x.p >= 45).sort((x, y) => y.p - x.p);
+  if (!b.length) return null;
+  return { art: 'miete', einheit: b[0]!.v.einheit, mietvertrag: b[0]!.v.id, text: `Miete ${b[0]!.v.nr}`, sicherheit: b[0]!.p >= 80 && (b[1]?.p ?? 0) < b[0]!.p ? 'sicher' : 'wahrscheinlich', gruende: b[0]!.g };
 }

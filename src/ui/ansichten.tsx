@@ -1,6 +1,6 @@
 // Ansichten der Module. Die Ansicht eines Objekts kommt von selbst (ObjektAnsicht: Baum, Tabelle, Detailkarte im Rahmen).
 // Hier steht nur, was ein Modul darüber hinaus zeigt – und was es an den Bausteinen über die Stellschrauben einstellt.
-import { AuftragZusatz, MietvertragZusatz, Mietkonten, TelefonZusatz, UmlaufZusatz, VersammlungZusatz, VorgangZusatz, WartungZusatz, wartungenAnlegen } from './casalo-betrieb';
+import { AuftragZusatz, BankkontoZusatz, MietvertragZusatz, Mietkonten, TelefonZusatz, UmlaufZusatz, VersammlungZusatz, VorgangZusatz, WartungZusatz, wartungenAnlegen } from './casalo-betrieb';
 import { BuchungZusatz, EinheitEigentuemer, Hausgeldkonten, Jahresabrechnung, Lastschriftlauf, PlanBearbeiten, Salden, SonderumlageZusatz, Steuer35a, UmsatzBuchen, Vermoegensbericht, kontenrahmenAnlegen, kontoauszugEinlesen, vorschlaegeBuchen, vorschlagSpalte } from './casalo';
 import { MeineUnterschrift } from './baukasten/unterschrift';
 import { HandyGeraete } from './handy';
@@ -375,6 +375,7 @@ const ANPASSUNG: Record<string, Anpassung> = {
     knoepfe: () => (darf('wartung', 'schreiben') ? [{ titel: 'Übliche Prüfungen anlegen', zeichen: 'liste', gruppe: 'Wartung', tun: () => wartungenAnlegen() }] : []) },
   telefon: { kartenZusatz: () => <TelefonZusatz /> },
   mietvertrag: { kartenZusatz: (z) => <MietvertragZusatz v={z} /> },
+  bankkonto: { kartenZusatz: (z) => <BankkontoZusatz k={z} /> },
   projekt: {
     kachel: (z) => <ProjektKachel projekt={z} />,   // Projekte als Karten (wie im bisherigen Bauportal)
     kartenZusatz: (z) => <><OrdnerWahl projekt={z} /><Beteiligte projekt={z} /><Mitglieder projekt={z} /></>,

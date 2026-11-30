@@ -6,7 +6,8 @@ import type { Vorlage, Zeile } from '../kern/befehl';
 import { cent, euro, geld, geldC, gewichte, verteile, einheitenR, schluesselTitel, eigentuemerAm, type Schluessel } from '../module/buchhaltung/rechnen';
 import { KONTENRAHMEN } from '../module/buchhaltung/kontenrahmen';
 import { datevBuchungsstapel, datevBytes, datevPruefen } from '../module/buchhaltung/datev';
-import { umsaetzeLesen, vorschlagAusgang, vorschlagEingang, type Kandidat, type Umsatz, type Vorschlag } from '../module/bank/einlesen';
+import { umsaetzeLesen, vorschlagAusgang, vorschlagEingang, vorschlagMiete, type Kandidat, type Umsatz, type Vorschlag } from '../module/bank/einlesen';
+import { monatsmiete } from '../module/miete/rechnen';
 import { ibanGueltig, lastschriftDatei, pruefen as sepaPruefen, type Einzug } from '../module/hausgeld/sepa';
 import { kontoEinheit, naechsteStufe, sollstellung } from '../module/hausgeld/rechnen';
 import { ansaetzeAusJahr, jahresabrechnung, kontosaldo, planAus, steuer35a, vermoegensbericht } from '../module/abrechnung/rechnen';
@@ -139,7 +140,9 @@ function frueher(): Record<string, string> {
 const alsUmsatz = (u: Zeile): Umsatz => ({ datum: String(u.werte.datum ?? ''), betrag: Number(u.werte.betrag ?? 0), name: String(u.werte.name ?? ''), iban: String(u.werte.iban ?? ''), zweck: String(u.werte.zweck ?? ''), eigeneIban: '', ref: String(u.werte.ref ?? '') });
 export function vorschlagFuer(u: Umsatz, k = kandidaten(), f = frueher()): Vorschlag | null {
   const kostenarten = hole('kostenart').map((x) => ({ id: x.id, name: String(x.werte.name ?? ''), stichworte: String(x.werte.stichworte ?? '') }));
-  return u.betrag > 0 ? (vorschlagEingang(u, k) ?? vorschlagAusgang(u, kostenarten, f)) : vorschlagAusgang(u, kostenarten, f);
+  const vertraege = hole('mietvertrag').filter((v) => !v.werte.ende || String(v.werte.ende) >= u.datum).map((v) => ({ id: v.id, einheit: String(v.werte.einheit), nr: einheitNr(v.werte.einheit),
+    namen: [kontaktName(v.werte.mieter)], ibans: [String(v.werte.iban ?? '')].filter(Boolean), monat: monatsmiete(v.werte) / 100 }));
+  return u.betrag > 0 ? (vorschlagMiete(u, vertraege) ?? vorschlagEingang(u, k) ?? vorschlagAusgang(u, kostenarten, f)) : vorschlagAusgang(u, kostenarten, f);
 }
 export const vorschlagText = (v: Vorschlag | null) => (v ? `${v.text} · ${v.sicherheit}` : '');
 /** Vorschlag eines offenen Umsatzes für die Spalte „Vorschlag“ – gerechnet, solange er offen ist (Grundlagen gemerkt, bis sich etwas ändert). */
@@ -177,11 +180,11 @@ export function kontoauszugEinlesen(): void {
   });
 }
 
-function buchungAusUmsatz(u: Zeile, v: { art: string; einheit?: string; kostenart?: string; text?: string }): Vorlage[] {
+function buchungAusUmsatz(u: Zeile, v: { art: string; einheit?: string; kostenart?: string; mietvertrag?: string; text?: string }): Vorlage[] {
   const bid = neueKennung();
   return [
     { objekt: 'buchung', art: 'anlegen', objektId: bid, werte: { projekt: String(u.werte.projekt), datum: String(u.werte.datum), art: v.art, betrag: Number(u.werte.betrag), bankkonto: String(u.werte.bankkonto),
-      ...(v.einheit ? { einheit: v.einheit } : {}), ...(v.kostenart ? { kostenart: v.kostenart } : {}), text: v.text || `${String(u.werte.name ?? '')} ${String(u.werte.zweck ?? '')}`.trim().slice(0, 200), umsatz: u.id } },
+      ...(v.einheit ? { einheit: v.einheit } : {}), ...(v.kostenart ? { kostenart: v.kostenart } : {}), ...(v.mietvertrag ? { mietvertrag: v.mietvertrag } : {}), text: v.text || `${String(u.werte.name ?? '')} ${String(u.werte.zweck ?? '')}`.trim().slice(0, 200), umsatz: u.id } },
     { objekt: 'umsatz', art: 'aendern', objektId: u.id, werte: { stand: 'gebucht' } },
   ];
 }
@@ -192,7 +195,7 @@ export function vorschlaegeBuchen(): void {
   const vs: Vorlage[] = [];
   for (const u of hole('umsatz').filter((x) => x.werte.stand === 'neu')) {
     const v = vorschlagFuer(alsUmsatz(u), k, f);
-    if (v?.sicherheit === 'sicher') vs.push(...buchungAusUmsatz(u, { art: v.art, einheit: v.einheit, kostenart: v.kostenart, text: v.art === 'hausgeld' ? `${v.text} ${String(u.werte.name ?? '')}` : undefined }));
+    if (v?.sicherheit === 'sicher') vs.push(...buchungAusUmsatz(u, { art: v.art, einheit: v.einheit, kostenart: v.kostenart, mietvertrag: v.mietvertrag, text: v.art !== 'kosten' ? `${v.text} ${String(u.werte.name ?? '')}` : undefined }));
   }
   if (!vs.length) { hinweis('Kein offener Umsatz mit sicherem Vorschlag.'); return; }
   ausfuehrenMehrere(vs, 'Sichere Vorschläge buchen');
@@ -205,18 +208,22 @@ export function UmsatzBuchen(p: { u: Zeile }) {
   const [art, setArt] = createSignal<string>(v()?.art ?? (Number(p.u.werte.betrag) > 0 ? 'hausgeld' : 'kosten'));
   const [einheit, setEinheit] = createSignal(v()?.einheit ?? '');
   const [kostenart, setKostenart] = createSignal(v()?.kostenart ?? '');
+  const [vertrag, setVertrag] = createSignal(v()?.mietvertrag ?? '');
   const buchen = () => {
     if (art() === 'hausgeld' && !einheit()) { hinweis('Bitte die Einheit wählen.', { art: 'fehler' }); return; }
     if (art() === 'kosten' && !kostenart()) { hinweis('Bitte die Kostenart wählen.', { art: 'fehler' }); return; }
-    ausfuehrenMehrere(buchungAusUmsatz(p.u, { art: art(), einheit: einheit() || undefined, kostenart: art() === 'kosten' ? kostenart() : undefined }), 'Umsatz buchen');
+    if (art() === 'miete' && !vertrag()) { hinweis('Bitte den Mietvertrag wählen.', { art: 'fehler' }); return; }
+    const mv = art() === 'miete' ? hole('mietvertrag').find((x) => x.id === vertrag()) : undefined;
+    ausfuehrenMehrere(buchungAusUmsatz(p.u, { art: art(), einheit: mv ? String(mv.werte.einheit) : einheit() || undefined, kostenart: art() === 'kosten' ? kostenart() : undefined, mietvertrag: mv?.id }), 'Umsatz buchen');
   };
   return (
     <Show when={darf('buchung', 'schreiben') && p.u.werte.stand === 'neu'} fallback={<Show when={p.u.werte.stand === 'gebucht'}><p class="still-text">Gebucht: {hole('buchung').filter((b) => b.werte.umsatz === p.u.id).map((b) => String(b.werte.nr ?? '')).join(', ')}</p></Show>}>
       <fieldset><legend>Buchen</legend>
         <Show when={v()}>{(x) => <p class="still-text">Vorschlag: <b>{x().text}</b> ({x().sicherheit}) – {x().gruende.join(', ')}</p>}</Show>
         <div class="reihe">
-          <Auswahlliste titel="Art" wert={art()} optionen={[{ wert: 'hausgeld', titel: 'Hausgeld / Eigentümer:in' }, { wert: 'kosten', titel: 'Kosten / Einnahme' }, { wert: 'ruecklage', titel: 'Rücklage' }, { wert: 'sonstig', titel: 'sonstiges' }]} onWert={setArt} />
-          <Show when={art() !== 'kosten'}><Auswahlliste titel="Einheit" platzhalter="Einheit …" wert={einheit() || null} optionen={hole('einheit').sort(nachNr).map((e) => ({ wert: e.id, titel: `${String(e.werte.nr)} ${eigentuemerName(eigentuemerAm(hole('eigentum'), e.id, String(p.u.werte.datum))[0]?.id)}` }))} onWert={setEinheit} /></Show>
+          <Auswahlliste titel="Art" wert={art()} optionen={[{ wert: 'hausgeld', titel: 'Hausgeld / Eigentümer:in' }, { wert: 'kosten', titel: 'Kosten / Einnahme' }, { wert: 'ruecklage', titel: 'Rücklage' }, ...(hole('mietvertrag').length ? [{ wert: 'miete', titel: 'Miete' }] : []), { wert: 'sonstig', titel: 'sonstiges' }]} onWert={setArt} />
+          <Show when={art() === 'miete'}><Auswahlliste titel="Mietvertrag" platzhalter="Mietvertrag …" wert={vertrag() || null} optionen={hole('mietvertrag').map((m) => ({ wert: m.id, titel: `${einheitNr(m.werte.einheit)} ${kontaktName(m.werte.mieter)}` }))} onWert={setVertrag} /></Show>
+          <Show when={art() !== 'kosten' && art() !== 'miete'}><Auswahlliste titel="Einheit" platzhalter="Einheit …" wert={einheit() || null} optionen={hole('einheit').sort(nachNr).map((e) => ({ wert: e.id, titel: `${String(e.werte.nr)} ${eigentuemerName(eigentuemerAm(hole('eigentum'), e.id, String(p.u.werte.datum))[0]?.id)}` }))} onWert={setEinheit} /></Show>
           <Show when={art() === 'kosten'}><Auswahlliste titel="Kostenart" platzhalter="Kostenart …" wert={kostenart() || null} optionen={hole('kostenart').sort(nachNr).map((k) => ({ wert: k.id, titel: `${String(k.werte.nr ?? '')} ${String(k.werte.name)}` }))} onWert={setKostenart} /></Show>
         </div>
         <div class="reihe"><button class="knopf still" onClick={() => ausfuehren({ objekt: 'umsatz', art: 'aendern', objektId: p.u.id, werte: { stand: 'ignoriert' } }, 'Umsatz nicht buchen')}>Nicht buchen</button>

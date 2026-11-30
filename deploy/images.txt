@@ -2,4 +2,5 @@
 dateidienst dienste/dateidienst
 druckdienst dienste/druckdienst
 kidienst dienste/kidienst
+bankdienst dienste/bankdienst
 telefon telefon

@@ -289,3 +289,49 @@ export function Mietkonten() {
     </section></Show>} />
   );
 }
+
+// ================= Bank (FinTS) =================
+
+type Abrufantwort = { neu?: number; gesamt?: number; tan?: { hinweis: string; app: boolean; bild: string | null } };
+
+/** Karte eines Bankkontos mit Abruf per FinTS: PIN (verschlüsselt), jetzt abrufen, TAN-Freigabe. */
+export function BankkontoZusatz(p: { k: Zeile }) {
+  const [z, { refetch }] = createResource(() => p.k.werte.zugang === 'fints' && darf('umsatz', 'schreiben') ? p.k.id : null, (id) => ruf<{ pin: boolean; tanOffen: boolean }>('/api/bank/zustand', { bankkonto: id }));
+  const [pinDialog, setPinDialog] = createSignal(false);
+  const [tan, setTan] = createSignal<Abrufantwort['tan'] | null>(null);
+  const [tanText, setTanText] = createSignal('');
+  const [laeuft, setLaeuft] = createSignal(false);
+  const abrufen = async (weiter = false) => {
+    setLaeuft(true);
+    try {
+      const a = await ruf<Abrufantwort>('/api/bank/abrufen', { bankkonto: p.k.id, ...(weiter ? { tan: tanText() } : { neu: true }) });
+      if (a.tan) { setTan(a.tan); setTanText(''); return; }
+      setTan(null);
+      hinweis(`${a.neu ?? 0} neue Umsätze abgerufen${a.gesamt && a.gesamt !== a.neu ? ` (${(a.gesamt ?? 0) - (a.neu ?? 0)} waren schon da)` : ''} – zuordnen unter Bank → Bankumsätze.`);
+    } catch (err) { hinweis((err as Error).message, { art: 'fehler' }); }
+    finally { setLaeuft(false); void refetch(); }
+  };
+  return (
+    <Show when={p.k.werte.zugang === 'fints' && darf('umsatz', 'schreiben')}>
+      <fieldset><legend>Abruf per FinTS</legend>
+        <p class="still-text">PIN: {z()?.pin ? 'gesetzt' : <span class="rot">fehlt</span>}{p.k.werte.letzter_abruf ? ` · zuletzt abgerufen ${String(p.k.werte.letzter_abruf)}` : ''}</p>
+        <div class="reihe"><button class="knopf" onClick={() => setPinDialog(true)}>{z()?.pin ? 'PIN ändern' : 'PIN eintragen'}</button>
+          <button class="knopf haupt" disabled={!z()?.pin || laeuft()} onClick={() => void abrufen()}>{laeuft() ? 'Ruft ab …' : 'Jetzt abrufen'}</button></div>
+      </fieldset>
+      <Show when={pinDialog()}>
+        <Dialog titel="PIN für das Online-Banking" onAbbrechen={() => setPinDialog(false)} knoepfe={<button class="knopf" onClick={() => setPinDialog(false)}>Abbrechen</button>}>
+          <Formular knopf="Speichern" pfad="/api/bank/pin" fest={{ bankkonto: p.k.id }} text="Die PIN liegt verschlüsselt in Casalo und geht nur an die Bank."
+            felder={[{ name: 'pin', titel: 'PIN', typ: 'password', auto: 'new-password' }]} onFertig={() => { setPinDialog(false); hinweis('PIN gespeichert.'); void refetch(); }} />
+        </Dialog>
+      </Show>
+      <Show when={tan()}>{(t) =>
+        <Dialog titel="Freigabe der Bank" onAbbrechen={() => setTan(null)}
+          knoepfe={<><button class="knopf" onClick={() => setTan(null)}>Abbrechen</button><button class="knopf haupt" disabled={laeuft()} onClick={() => void abrufen(true)}>{t().app ? 'Freigegeben – weiter' : 'TAN senden'}</button></>}>
+          <p>{t().hinweis}</p>
+          <Show when={t().bild}>{(b) => <img src={b()} alt="TAN-Grafik der Bank" style={{ 'max-width': '240px' }} />}</Show>
+          <Show when={!t().app}><div class="feld"><label for="tan-eingabe">TAN</label><input id="tan-eingabe" class="feld-eingabe" type="text" inputmode="numeric" autocomplete="one-time-code" value={tanText()} onInput={(e) => setTanText(e.currentTarget.value)} /></div></Show>
+        </Dialog>}
+      </Show>
+    </Show>
+  );
+}

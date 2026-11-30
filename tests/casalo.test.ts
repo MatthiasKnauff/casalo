@@ -377,3 +377,36 @@ test('DATEV: Buchungsstapel EXTF 700 mit Bank als Konto und Sachkonto als Gegenk
   assert.equal(datevBytes('Gebühr €').at(-1), 0x80);
 });
 const DATEV_KOPF = 'Umsatz (ohne Soll/Haben-Kz);Soll/Haben-Kennzeichen;WKZ Umsatz;Kurs;Basis-Umsatz;WKZ Basis-Umsatz;Konto;Gegenkonto (ohne BU-Schlüssel);BU-Schlüssel;Belegdatum;Belegfeld 1;Belegfeld 2;Skonto;Buchungstext';
+
+// ---------------- Bank: Miete und FinTS-Abruf ----------------
+import { vorschlagMiete } from '../src/module/bank/einlesen';
+
+test('Bank: Mieteingang dem Mietvertrag zuordnen', () => {
+  const u = { datum: '2027-01-03', betrag: 1290, name: 'Greta Mieterin', iban: 'DE02100100100006820101', zweck: 'Miete Januar', eigeneIban: '', ref: 'x' };
+  const v = vorschlagMiete(u, [{ id: 'mv', einheit: 'w5', nr: 'W05', namen: ['Greta Mieterin'], ibans: ['DE02 1001 0010 0006 8201 01'], monat: 1290 }])!;
+  assert.deepEqual([v.art, v.mietvertrag, v.einheit, v.sicherheit], ['miete', 'mv', 'w5', 'sicher']);
+  assert.equal(vorschlagMiete({ ...u, betrag: -1290 }, [{ id: 'mv', einheit: 'w5', nr: 'W05', namen: ['Greta Mieterin'], ibans: [], monat: 1290 }]), null);
+});
+
+test('Server: FinTS-Abruf – PIN verschlüsselt, ohne FinTS-Zugang oder PIN verständliche Ablehnung, Bankdienst nicht erreichbar', async () => {
+  const { db, weg } = await frischeDb();
+  process.env.DATEN_PFAD = mkdtempSync(path.join(tmpdir(), 'casalo-'));
+  process.env.BANKDIENST_URL = 'http://127.0.0.1:9';   // niemand da
+  const app = await baueServer({ db, register, version: 'v-test', umgebung: 'test' });
+  try {
+    const ein = await app.inject({ method: 'POST', url: '/api/einrichtung', payload: { name: 'Matthias', anmeldename: 'mk', kennwort: 'ein-langes-kennwort', bueroname: 'HV', bundesland: 'Nordrhein-Westfalen', musterprojekt: true } });
+    const cookie = String(ein.headers['set-cookie']).split(';')[0]!;
+    const s = (await app.inject({ method: 'GET', url: '/api/schnappschuss', headers: { cookie } })).json();
+    const hk = s.objekte.bankkonto.find((k: any) => k.werte.art === 'hausgeld');
+    const abrufen = async () => (await app.inject({ method: 'POST', url: '/api/bank/abrufen', headers: { cookie }, payload: { bankkonto: hk.id } })).json();
+    assert.match((await abrufen()).fehler, /nicht für den Abruf per FinTS/);
+    await app.inject({ method: 'POST', url: '/api/befehle', headers: { cookie }, payload: { befehle: [{ id: randomUUID(), objekt: 'bankkonto', art: 'aendern', objektId: hk.id,
+      werte: { zugang: 'fints', fints_blz: '36050105', fints_url: 'https://banking.invalid/fints', fints_login: 'weg-lindenallee' }, gesehen: Number.MAX_SAFE_INTEGER }] } });
+    assert.match((await abrufen()).fehler, /PIN für dieses Konto fehlt/);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/bank/pin', headers: { cookie }, payload: { bankkonto: hk.id, pin: 'Pq7zz-9' } })).statusCode, 200);
+    assert.deepEqual((await app.inject({ method: 'POST', url: '/api/bank/zustand', headers: { cookie }, payload: { bankkonto: hk.id } })).json(), { pin: true, tanOffen: false });
+    assert.match((await abrufen()).fehler, /Bankdienst von Casalo antwortet nicht/);
+    const s2 = (await app.inject({ method: 'GET', url: '/api/schnappschuss', headers: { cookie } })).json();
+    assert.ok(!JSON.stringify(s2).includes('Pq7zz-9'), 'die PIN steht nirgends im Klartext');
+  } finally { delete process.env.BANKDIENST_URL; await app.close(); await weg(); }
+});
